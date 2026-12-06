@@ -829,6 +829,15 @@ main.page-guide { padding-bottom: 1rem; }
 
 /* Activity: the one log */
 .act-log-all { height: 420px; }
+/* The log, colour coded (its background is always dark). */
+.act-log .lg-time { color: #6b7685; }
+.act-log .lg-tag { color: #c4a7ff; }
+.act-log .lg-svc { color: #79c0ff; font-weight: 600; }
+.act-log .lg-err { color: #ff7b72; }
+.act-log .lg-warn { color: #f2b25b; }
+.act-log .lg-ok { color: #56d28a; }
+.act-log .lg-start { color: #79c0ff; }
+.act-log .lg-head { color: #ffffff; font-weight: 700; }
 
 /* TV Guide: channel count and the sort button in the top-left corner */
 .g-corner { justify-content: space-between; gap: 0.4rem; overflow: visible; }

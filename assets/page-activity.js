@@ -74,7 +74,8 @@
 
         var log = $('act-log');
         var atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
-        if (log.textContent !== (d.log || 'No log yet.')) log.textContent = d.log || 'No log yet.';
+        var text = d.log || 'No log yet.';
+        if (shownLog !== text) { shownLog = text; paintLog(log, text); }
         if (atEnd) log.scrollTop = log.scrollHeight;
 
         var busy = d.build_running || d.job !== '';
@@ -82,6 +83,41 @@
         $('act-build-cancel').hidden = !busy;
         $('act-build-start').hidden = busy;
         document.querySelectorAll('.act-gbuild button').forEach(function (b) { if (!b.dataset.off) { b.dataset.off = b.disabled ? '1' : '0'; } b.disabled = busy || b.dataset.off === '1'; });
+      }
+      // ---------- the log, colour coded line by line
+      var shownLog = null;
+      // What a line is about decides its colour: errors red, warnings orange, finished green,
+      // started blue, a build's heading bold; the time is dimmed and service names stand out.
+      function lineKind(s) {
+        var l = s.toLowerCase();
+        if (/^warning\b/.test(l)) return 'warn';
+        if (/^(error|fatal)\b|\berror:|\bfailed\b|\bpanicked\b|ended with exit code [1-9]|ended by the system/.test(l)) return 'err';
+        if (/^warning\b|\bwarning:|\bcancel|\bstopping\b|\bcut short\b|request limit|\bpaus|\bretr(y|ied)\b|\bunavailable\b/.test(l)) return 'warn';
+        if (/^===.*===$/.test(s)) return 'head';
+        if (/^■|\bfinished\b|^wrote |\bsaved\b|^removed the old/.test(l)) return 'ok';
+        if (/^▶|\bstarted\b|^building |^fetching |^resuming /.test(l)) return 'start';
+        return '';
+      }
+      var TIME = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(\s+)/;
+      var TAG = /^(\[[^\]]{1,60}\] )/;
+      var SERVICE = /^((?:TMDB|TVmaze|TheSportsDB|IMDb|tv-logos|iptv-org|Background lookups)\b:?)/;
+      function span(cls, t) { var s = document.createElement('span'); s.className = cls; s.textContent = t; return s; }
+      function paintLog(box, text) {
+        var frag = document.createDocumentFragment();
+        text.replace(/\n$/, '').split('\n').forEach(function (line, i) {
+          var row = document.createElement('span');
+          var rest = line, m;
+          if ((m = TIME.exec(rest))) { row.appendChild(span('lg-time', m[1])); row.appendChild(document.createTextNode(m[2])); rest = rest.slice(m[0].length); }
+          if ((m = TAG.exec(rest))) { row.appendChild(span('lg-tag', m[1])); rest = rest.slice(m[0].length); }
+          var kind = lineKind(rest);
+          row.className = 'lg' + (kind ? ' lg-' + kind : '');
+          if (kind !== 'err' && kind !== 'warn' && (m = SERVICE.exec(rest))) { row.appendChild(span('lg-svc', m[1])); rest = rest.slice(m[0].length); }
+          row.appendChild(document.createTextNode(rest));
+          if (i) frag.appendChild(document.createTextNode('\n'));
+          frag.appendChild(row);
+        });
+        box.textContent = '';
+        box.appendChild(frag);
       }
       // ---------- found by service: the table, and the titles behind it
       var sv = { service: 'tmdb', found: '1', no: 0 };

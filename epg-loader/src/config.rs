@@ -48,6 +48,8 @@ pub struct Config {
     /// Only ratings with at least this many votes are added.
     pub imdb_min_votes: u32,
     pub imdb_ratings_url: String,
+    /// Use the services' posters, ratings and descriptions even when the source has its own.
+    pub replace_source: bool,
     /// Ask TVmaze about series TMDB has no match or poster for.
     pub tvmaze: bool,
     pub tvmaze_url: String,
@@ -91,6 +93,7 @@ impl Default for Config {
             imdb_ratings: true,
             imdb_min_votes: 50,
             imdb_ratings_url: "https://datasets.imdbws.com/title.ratings.tsv.gz".into(),
+            replace_source: true,
             tvmaze: true,
             tvmaze_url: "https://api.tvmaze.com/singlesearch/shows".into(),
             tvmaze_time_budget: 60,
@@ -135,6 +138,10 @@ impl Config {
                 None => d.imdb_min_votes,
             },
             imdb_ratings_url: get("imdb_ratings_url").unwrap_or(&d.imdb_ratings_url).to_string(),
+            replace_source: match get("replace_source") {
+                Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),
+                None => d.replace_source,
+            },
             tvmaze: match get("tvmaze") {
                 Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),
                 None => d.tvmaze,

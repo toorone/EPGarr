@@ -4,6 +4,29 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.14.0 — 2026-12-05: match everything, coloured log
+
+### Changed
+- **Every programme is looked up**, also when the source already has its own
+  poster, age rating or description, and what TMDB, TVmaze, TheSportsDB and
+  IMDb find **replaces** the source's own. Where no service finds anything, the
+  source's stays. Episodes keep the source's own description, because the
+  services only describe the whole series. Channel logos from the source are
+  still kept.
+- Settings › Artwork & info: **Look up every programme and use what the
+  services find…**, on by default. Turn it off to only fill in what the source
+  is missing, as before.
+
+### Added
+- Activity: the **log is colour coded**: errors red, warnings orange, finished
+  steps green, starts blue, each guide's build heading bold; the time is grey,
+  the guide's name purple and service names blue.
+
+### When you update
+- The first builds look up many more titles than before, so they take longer
+  and the background lookups have more to do. The guides get the new posters
+  as the lookups finish.
+
 ## 0.13.5 — 2026-12-01: documentation
 
 ### Added

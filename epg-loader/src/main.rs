@@ -923,7 +923,8 @@ fn override_logo(o: &ChannelsFile, channel: &str) -> Option<String> {
 
 /// The TMDB lookup key for a programme, or None when TMDB has nothing to add.
 /// Shared by the build and by `enrich`, so both agree on what is pending.
-fn tmdb_key_for(p: &xmltv::ProgInfo, overrides: &ChannelsFile, rules: &Rules, manual: &std::collections::HashSet<String>) -> Option<LookupKey> {
+/// `replace`: the services win over the source, so programmes that have everything are looked up too.
+fn tmdb_key_for(p: &xmltv::ProgInfo, overrides: &ChannelsFile, rules: &Rules, manual: &std::collections::HashSet<String>, replace: bool) -> Option<LookupKey> {
     let title = p.title.as_deref()?;
     // A title you identified by hand is always used, even when it looks like news or sports.
     if manual.contains(&groups::normalize_words(title)) {
@@ -939,8 +940,8 @@ fn tmdb_key_for(p: &xmltv::ProgInfo, overrides: &ChannelsFile, rules: &Rules, ma
     if matches!(pre.as_deref(), Some("News") | Some("Sports")) || is_filler(title) {
         return None;
     }
-    // A programme that already has a poster and a rating needs nothing from TMDB.
-    if p.has_icon && p.has_rating {
+    // A programme that already has a poster and a rating needs nothing from TMDB, unless the services win.
+    if !replace && p.has_icon && p.has_rating {
         return None;
     }
     tmdb::make_key(title, p.date.as_deref(), p.is_tv)
@@ -954,6 +955,8 @@ struct Chooser<'a> {
     manual_titles: &'a HashSet<String>,
     horizon: Option<i64>,
     sportsdb: bool,
+    /// Use what the services find even where the source has its own.
+    replace: bool,
 }
 
 #[derive(Default)]
@@ -975,8 +978,8 @@ impl Chooser<'_> {
                 return n;
             }
         }
-        n.key = tmdb_key_for(p, self.overrides, self.rules, self.manual_titles);
-        if self.sportsdb && n.key.is_none() && !p.has_icon {
+        n.key = tmdb_key_for(p, self.overrides, self.rules, self.manual_titles, self.replace);
+        if self.sportsdb && n.key.is_none() && (self.replace || !p.has_icon) {
             if let (Some(t), Some(q)) = (p.title.as_deref(), p.title.as_deref().and_then(sportsdb::event_query)) {
                 let g = groups::choose_group(
                     &GroupInput {
@@ -1041,9 +1044,12 @@ impl Planner<'_> {
         }
         let key = needs.key.as_ref();
         let a = &mut self.added;
+        let replace = self.choose.replace;
+        // An episode's own description says more than the series' summary from a service.
+        let replace_desc = replace && !p.is_tv;
         let info: Option<&TmdbInfo> = key.and_then(|k| self.cache.get(&k.key)).filter(|i| i.found);
         if let Some(info) = info {
-            if !p.has_star {
+            if !p.has_star || replace {
                 if let Some(&(r, votes)) = info.imdb_id.as_deref().and_then(|id| self.imdb.get(id)) {
                     if votes >= self.imdb_min_votes {
                         plan.star = Some(("IMDb".to_string(), imdb::star_value(r)));
@@ -1053,22 +1059,21 @@ impl Planner<'_> {
             }
             // The poster of a match made by hand wins, even over the source's own.
             let by_hand = key.is_some_and(|k| self.choose.manual_titles.contains(&k.norm));
-            if !p.has_icon || by_hand {
+            if !p.has_icon || by_hand || replace {
                 if let Some(u) = info.poster_url() {
                     plan.icon = Some(u);
-                    plan.replace_icon = by_hand;
                     a.posters += 1;
                     a.hand_posters += by_hand as usize;
                 }
             }
-            if !p.has_rating {
+            if !p.has_rating || replace {
                 if let Some(c) = &info.certification {
                     plan.rating = Some((info.rating_system().to_string(), c.clone()));
                     a.ratings += 1;
                     a.hand_ratings += by_hand as usize;
                 }
             }
-            if !p.has_desc {
+            if !p.has_desc || replace_desc {
                 if let Some(o) = info.overview.as_deref() {
                     let d = tmdb::short_desc(o, DESC_MAX_CHARS);
                     if !d.is_empty() {
@@ -1082,14 +1087,14 @@ impl Planner<'_> {
         // TVmaze fills in series TMDB had nothing (or no poster) for.
         let show = key.filter(|k| k.is_tv).and_then(|k| self.tvm.get(&k.norm)).filter(|s| s.found);
         if let Some(s) = show {
-            if !p.has_icon && plan.icon.is_none() {
+            if (!p.has_icon || replace) && plan.icon.is_none() {
                 if let Some(u) = s.poster.as_ref().filter(|u| source::is_web_link(u)) {
                     plan.icon = Some(u.clone());
                     a.posters += 1;
                     a.posters_tvmaze += 1;
                 }
             }
-            if !p.has_desc && plan.desc.is_none() {
+            if (!p.has_desc || replace_desc) && plan.desc.is_none() {
                 if let Some(d) = s.summary.as_deref().map(|d| tmdb::short_desc(d, DESC_MAX_CHARS)).filter(|d| !d.is_empty()) {
                     plan.desc = Some(d);
                     a.descs += 1;
@@ -1099,16 +1104,21 @@ impl Planner<'_> {
         }
         // TheSportsDB poster for a sports match.
         if let Some(u) = needs.sports.as_deref().and_then(|q| self.sdb.poster(q)).filter(|u| source::is_web_link(u)) {
-            if !p.has_icon && plan.icon.is_none() {
+            if (!p.has_icon || replace) && plan.icon.is_none() {
                 plan.icon = Some(u.to_string());
                 a.posters += 1;
                 a.posters_sportsdb += 1;
             }
         }
+        // What replaces the source's own: everything planned where the source had it.
+        plan.replace_icon = p.has_icon && plan.icon.is_some();
+        plan.replace_rating = p.has_rating && plan.rating.is_some();
+        plan.replace_desc = p.has_desc && plan.desc.is_some();
+        plan.replace_star = p.has_star && plan.star.is_some();
         a.source_posters += (p.has_icon && !plan.replace_icon) as usize;
-        a.source_ratings += p.has_rating as usize;
-        a.source_descs += p.has_desc as usize;
-        a.source_stars += p.has_star as usize;
+        a.source_ratings += (p.has_rating && !plan.replace_rating) as usize;
+        a.source_descs += (p.has_desc && !plan.replace_desc) as usize;
+        a.source_stars += (p.has_star && !plan.replace_star) as usize;
         let group = groups::choose_group(
             &GroupInput {
                 override_group: override_group(self.choose.overrides, &p.channel),
@@ -1152,9 +1162,9 @@ fn plan_all(
                 title: p.title.as_deref().unwrap_or(""),
                 sub_title: p.sub_title.as_deref(),
                 episode: p.episode.as_deref(),
-                desc: p.desc.as_deref().or(plan.desc.as_deref()),
-                icon: if plan.replace_icon { plan.icon.as_deref() } else { p.icon.as_deref().or(plan.icon.as_deref()) },
-                rating: p.rating.as_deref().or(plan.rating.as_ref().map(|(_, v)| v.as_str())),
+                desc: plan.desc.as_deref().or(p.desc.as_deref()),
+                icon: plan.icon.as_deref().or(p.icon.as_deref()),
+                rating: plan.rating.as_ref().map(|(_, v)| v.as_str()).or(p.rating.as_deref()),
                 categories: &p.categories,
                 extra_category: plan.category.as_deref(),
                 group: group.as_deref(),
@@ -1266,6 +1276,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         manual_titles: &manual_titles,
         horizon: cfg.days.map(|d| now + i64::from(d) * 86_400),
         sportsdb: cfg.sportsdb,
+        replace: cfg.replace_source,
     };
     let mut channels: Vec<xmltv::ChannelInfo> = Vec::new();
     let (mut programmes, mut dropped) = (0usize, 0usize);
@@ -1305,7 +1316,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
                 }
             }
         } else if let Some(t) = p.title.as_deref() {
-            if !(p.has_icon && p.has_rating) {
+            if choose.replace || !(p.has_icon && p.has_rating) {
                 skipped_titles.insert(groups::normalize_words(t));
             }
         }

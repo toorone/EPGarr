@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.13.5**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.14.0**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -35,9 +35,9 @@ _This document describes EPGarr **0.13.5**. It is updated with every release; wh
 
 ## 1. What EPGarr does
 
-A **guide source** is an XMLTV file somewhere on the internet (or on your server): a list of TV channels and what is on. EPGarr reads your sources on a schedule, adds what is missing, and offers the result at an address of its own for your media server.
+A **guide source** is an XMLTV file somewhere on the internet (or on your server): a list of TV channels and what is on. EPGarr reads your sources on a schedule, matches every programme it can with the services below, and offers the result at an address of its own for your media server.
 
-It adds, only where the source has nothing:
+It adds:
 
 | What | From |
 |---|---|
@@ -47,7 +47,11 @@ It adds, only where the source has nothing:
 | Star ratings | IMDb |
 | One main category for each programme | the source itself, TMDB, or the title |
 
-What the source already has is kept, with these exceptions: a logo or a match **you** set replaces the source's, logo and poster links that are not http(s) addresses are dropped, and programmes past the **days to keep** are left out.
+**Programmes:** every programme is looked up (except filler; news and sports are not looked up on TMDB), also when the source has its own poster, age rating or description. What a service finds **replaces** the source's own; where no service finds anything, the source's stays. An episode keeps the source's own description, because the services only describe the series. With **Look up every programme…** off in Settings › Artwork & info, only what the source is missing is filled in.
+
+**Channel logos:** the source's own logo is kept; a missing one is filled in.
+
+Also: a logo or a match **you** set always replaces the source's, logo and poster links that are not http(s) addresses are dropped, and programmes past the **days to keep** are left out.
 
 Everything runs in one Docker container and is set up in its web pages.
 
@@ -98,7 +102,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.13.5`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.14.0`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -201,7 +205,7 @@ Click a programme: poster, title, episode, time, channel, age rating, IMDb stars
 Click a result to use it.
 
 - It counts for **every programme with exactly that title** (upper and lower case and punctuation do not matter), in all guides, now and in every later build.
-- Its poster **replaces the source's own pictures** for those programmes. If the result has no picture, the present one stays. Descriptions and age ratings are filled in only where there are none.
+- Its poster **replaces the source's own pictures** for those programmes. If the result has no picture, the present one stays. Its age rating and (for films) description are used as described in [Where the extras come from](#12-where-the-extras-come-from).
 - The TV Guide shows it at once; the guide files get it with the next build.
 - **Back to automatic** undoes it from the next build on.
 - A TheSportsDB match is one particular event. Its poster is used for later programmes with the same title too; pick a team instead if you prefer its badge.
@@ -226,7 +230,7 @@ PNG, JPEG, WebP or GIF, up to 2 MB, 32 to 4096 pixels a side; SVG is not accepte
   - Below, the titles themselves, per service, **Found** or **Not found**, with a filter. The first 60 are shown.
 - **Recently looked up**: the latest 20 TMDB lookups.
 - **Guide build**: **Build all guides now**, or **Cancel** while something runs; and for each guide its status, last update, channels and **Build now**. Cancelling keeps the previous guide files and everything looked up so far.
-- **Log**: the end of EPGarr's log, live.
+- **Log**: the end of EPGarr's log, live, in colour: errors red, warnings orange (also cancelled and slowed-down lookups), finished steps green, starts blue, the heading of each guide's build bold white; the time is grey, the guide's name purple and service names blue.
 
 ## 9. Guides
 
@@ -276,9 +280,10 @@ Changes are saved with the **Save settings** bar that appears at the bottom. The
 | Language | English (United States) | For titles and descriptions from TMDB |
 | Rating country | United States | Whose age ratings to use |
 | Keep looking up titles and sports matches in the background until all are done | on | See [Background lookups](#14-background-lookups) |
+| Look up every programme and use what the services find, even when the source has its own poster, rating or description | on | Off: only what the source is missing is filled in. Episode descriptions from the source are always kept. |
 | Add IMDb star ratings | on | e.g. 7.8/10, for titles with at least 50 votes. IMDb data is for personal, non-commercial use. |
 | Use TVmaze | on | For series TMDB has no match or no poster for |
-| Use TheSportsDB | on | Posters for sports matches without one |
+| Use TheSportsDB | on | Posters for sports matches |
 
 Titles already looked up are kept per language and rating country; changing either means looking them up again.
 
@@ -337,18 +342,18 @@ tv-logos is searched in the channel's country (the end of its id, like `BBCOne.u
 
 - Every title is searched once. A result counts only if its title or original title **equals** the programme's, apart from upper and lower case and punctuation.
 - Programmes with an episode number match series only. A year in the source favours the film of that year.
-- **Not looked up**: news and sports (they give mostly wrong matches), filler such as "Paid Programming", and programmes that already have both a poster and an age rating. Titles you identified yourself are always used.
-- Descriptions are added where there is none, up to 300 characters.
+- **Not looked up**: news and sports (they give mostly wrong matches) and filler such as "Paid Programming". Titles you identified yourself are always used. (With **Look up every programme…** off, also programmes that already have both a poster and an age rating.)
+- What is found replaces the source's poster, age rating and IMDb star rating. Descriptions, up to 300 characters, replace a film's own; an episode keeps its own and gets one only if it has none. With the setting off, all of this is only filled in where the source has nothing.
 - Found titles are kept 90 days, titles not found 14 days. Then they are looked up again.
 - About 35 requests a second for the whole program.
 
 ### TVmaze
 
-For programmes with an episode number that TMDB has no match, or no poster, for. Poster and description. Kept 30 days (not found: 14). One guide at a time, about two requests a second.
+For programmes with an episode number that TMDB has no match, or no poster, for. Poster (it replaces the source's), and a description if there is none. Kept 30 days (not found: 14). One guide at a time, about two requests a second.
 
 ### TheSportsDB
 
-For programmes in the Sports group without a poster, titled like a match: `A vs B`, `A v B`, `A at B`, `A @ B`, also after a competition ("Premier League: Leeds v Fulham"). Looked up **only in the background**. Kept 3 days (not found: 14).
+For programmes in the Sports group, titled like a match (with the setting off: only those without a poster): `A vs B`, `A v B`, `A at B`, `A @ B`, also after a competition ("Premier League: Leeds v Fulham"). Looked up **only in the background**. Kept 3 days (not found: 14).
 
 The free key allows few requests, and the site's connections hang at times, so EPGarr is patient: 10 seconds per request, one more try, a pause of 5 minutes after three failures in a row, and when told to slow down it goes down to one lookup every 15 seconds. Many matches can take hours the first time.
 
@@ -477,7 +482,7 @@ The folder is private: it holds your keys and password hashes.
 
 ## 20. Logs
 
-One log for everything: the Activity page, `docker logs epgarr`, and `data/logs/epgarr.log` show the same lines. The file keeps three old ones of 3 MB (12 MB in all). Page visits are not logged. While several guides are built, each line starts with the guide's name, like `[us-locals]`. The last line of a build says how long it took and how much memory the builds used. Source addresses with passwords and your keys are never logged.
+One log for everything: the Activity page, `docker logs epgarr`, and `data/logs/epgarr.log` show the same lines. The file keeps three old ones of 3 MB (12 MB in all). Page visits are not logged. On the Activity page the lines are coloured by what they say (see [Activity](#8-activity)). While several guides are built, each line starts with the guide's name, like `[us-locals]`. The last line of a build says how long it took and how much memory the builds used. Source addresses with passwords and your keys are never logged.
 
 ## 21. Security
 

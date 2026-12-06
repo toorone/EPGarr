@@ -330,7 +330,7 @@ fn setting_ok(key: &str, value: &str) -> bool {
         "backup_keep" => value.parse::<usize>().is_ok_and(|n| (1..=BACKUP_MAX).contains(&n)),
         "refresh_hours" => value.parse::<f64>().is_ok_and(|h| (0.5..=168.0).contains(&h)),
         "logo_source" => ["iptv-org", "off"].contains(&value),
-        "tmdb_background" | "imdb_ratings" | "tvmaze" | "sportsdb" | "update_check" | "setup_done" => ["0", "1"].contains(&value),
+        "tmdb_background" | "imdb_ratings" | "replace_source" | "tvmaze" | "sportsdb" | "update_check" | "setup_done" => ["0", "1"].contains(&value),
         "sportsdb_key" => value.len() <= 64 && value.bytes().all(|c| c.is_ascii_alphanumeric()),
         "settings_saved_at" => value.len() <= 20 && value.bytes().all(|c| c.is_ascii_digit()),
         // Nothing else is set on the pages (e.g. addresses the program fetches lists from).
@@ -567,6 +567,8 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <p class="hint">Watch progress, Start or Pause on the <a href="activity">Activity</a> page.</p>
 <label class="check"><input type="checkbox" name="imdb_ratings" value="1"{c_imdb}> Add IMDb star ratings (e.g. 7.8/10) to matched programmes</label>
 <p class="hint">IMDb data is for personal, non-commercial use.</p>
+<label class="check"><input type="checkbox" name="replace_source" value="1"{c_replace}> Look up every programme and use what the services find, even when the source has its own poster, rating or description</label>
+<p class="hint">Off: only what the source is missing is filled in. Episode descriptions from the source are always kept; the services only know the series.</p>
 <label class="check"><input type="checkbox" name="tvmaze" value="1"{c_tvmaze}> Use TVmaze for series TMDB has no match or poster for</label>
 <p class="hint">Free, no key needed.</p>
 <label class="check"><input type="checkbox" name="sportsdb" value="1"{c_sports}> Use TheSportsDB for sports matches without a poster</label>
@@ -630,6 +632,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         c_bg = checked(on("tmdb_background", "1", "0")),
         c_imdb = checked(on("imdb_ratings", "1", "0")),
         c_tvmaze = checked(on("tvmaze", "1", "0")),
+        c_replace = checked(on("replace_source", "1", "0")),
         c_sports = checked(on("sportsdb", "1", "0")),
         tmdb_url = super::dash::TMDB_KEY_URL,
         sports_url = super::dash::SPORTSDB_KEY_URL,
@@ -732,7 +735,7 @@ fn save_settings(app: &Shared, ctx: &Ctx, f: &Posted) -> Response {
     }
     kv.push(("backup_keep", keep.unwrap_or(BACKUP_DEFAULT).to_string()));
     kv.push(("logo_source", if f.has("logo_source") { "iptv-org" } else { "off" }.into()));
-    for k in ["tmdb_background", "imdb_ratings", "tvmaze", "sportsdb", "update_check", "allow_lan_sources"] {
+    for k in ["tmdb_background", "imdb_ratings", "replace_source", "tvmaze", "sportsdb", "update_check", "allow_lan_sources"] {
         kv.push((k, if f.has(k) { "1" } else { "0" }.into()));
     }
     let sk = f.get("sportsdb_key").trim().to_string();

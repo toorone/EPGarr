@@ -63,8 +63,12 @@ pub struct ProgPlan {
     pub desc: Option<String>,
     pub category: Option<String>,
     pub icon: Option<String>,
-    /// `icon` was picked by hand: it takes the place of the source's own pictures.
+    /// `icon` takes the place of the source's own pictures (picked by hand, or the services win).
     pub replace_icon: bool,
+    /// `rating`, `desc` and `star` take the place of the source's own.
+    pub replace_rating: bool,
+    pub replace_desc: bool,
+    pub replace_star: bool,
     /// (system, value)
     pub rating: Option<(String, String)>,
     /// (system, value) for a <star-rating>, e.g. ("IMDb", "7.8/10").
@@ -443,9 +447,16 @@ pub fn rewrite_into<R: BufRead, T: Write>(
             continue;
         }
 
-        // A poster picked by hand takes the place of every picture the source has for the programme.
+        // What we put in takes the place of everything of that kind the source has for the programme.
         let replaces = |e: &BytesStart, depth: usize| {
-            depth == 2 && matches!(e.name().as_ref(), b"icon" | b"image") && pending_plan.as_ref().is_some_and(|p| p.replace_icon && p.icon.is_some())
+            depth == 2
+                && pending_plan.as_ref().is_some_and(|p| match e.name().as_ref() {
+                    b"icon" | b"image" => p.replace_icon && p.icon.is_some(),
+                    b"rating" => p.replace_rating && p.rating.is_some(),
+                    b"desc" => p.replace_desc && p.desc.is_some(),
+                    b"star-rating" => p.replace_star && p.star.is_some(),
+                    _ => false,
+                })
         };
 
         // An empty <icon src=""/> is replaced when we have a real one to add.
@@ -630,6 +641,32 @@ mod tests {
         assert_eq!(out.matches("https://x/mine.jpg").count(), 1);
         for kept in ["https://x/a.png", "https://x/al.jpg", "https://x/keep.jpg"] {
             assert!(out.contains(kept), "{kept} in {out}");
+        }
+    }
+
+    #[test]
+    fn what_the_services_found_replaces_the_sources_own() {
+        let xml = br#"<tv><programme start="20240101000000 +0000" channel="A"><title>T</title><desc lang="en">old desc</desc><desc lang="fr">vieux</desc><icon src="https://x/old.jpg"/><rating system="X"><value>old-r</value></rating><star-rating><value>1/10</value></star-rating></programme>
+<programme start="20240101010000 +0000" channel="A"><title>U</title><desc>keep desc</desc><rating><value>keep-r</value></rating></programme></tv>"#;
+        let new = ProgPlan {
+            desc: Some("new desc".into()),
+            icon: Some("https://x/new.jpg".into()),
+            rating: Some(("MPAA".into(), "PG".into())),
+            star: Some(("IMDb".into(), "7.8/10".into())),
+            replace_icon: true,
+            replace_rating: true,
+            replace_desc: true,
+            replace_star: true,
+            ..Default::default()
+        };
+        // Planned without replacing: added next to the source's own.
+        let added = ProgPlan { star: Some(("IMDb".into(), "6.0/10".into())), ..Default::default() };
+        let out = String::from_utf8(rewrite(xml, &HashMap::new(), &[new, added]).unwrap()).unwrap();
+        for gone in ["old", "vieux", "1/10"] {
+            assert!(!out.contains(gone), "{gone} in {out}");
+        }
+        for there in ["new desc", "https://x/new.jpg", "PG", "7.8/10", "keep desc", "keep-r", "6.0/10"] {
+            assert!(out.contains(there), "{there} not in {out}");
         }
     }
 
