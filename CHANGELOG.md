@@ -4,6 +4,15 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.14.1 — 2026-12-05: the source's descriptions are kept
+
+### Changed
+- The source's own **descriptions are always kept**, also for films; a
+  description from TMDB or TVmaze is only added where there is none. Posters,
+  age ratings and star ratings from the services still replace the source's.
+  Categories were and stay as the source has them, with the main category
+  added next to them.
+
 ## 0.14.0 — 2026-12-05: match everything, coloured log
 
 ### Changed

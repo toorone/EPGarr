@@ -1045,8 +1045,6 @@ impl Planner<'_> {
         let key = needs.key.as_ref();
         let a = &mut self.added;
         let replace = self.choose.replace;
-        // An episode's own description says more than the series' summary from a service.
-        let replace_desc = replace && !p.is_tv;
         let info: Option<&TmdbInfo> = key.and_then(|k| self.cache.get(&k.key)).filter(|i| i.found);
         if let Some(info) = info {
             if !p.has_star || replace {
@@ -1073,7 +1071,7 @@ impl Planner<'_> {
                     a.hand_ratings += by_hand as usize;
                 }
             }
-            if !p.has_desc || replace_desc {
+            if !p.has_desc {
                 if let Some(o) = info.overview.as_deref() {
                     let d = tmdb::short_desc(o, DESC_MAX_CHARS);
                     if !d.is_empty() {
@@ -1094,7 +1092,7 @@ impl Planner<'_> {
                     a.posters_tvmaze += 1;
                 }
             }
-            if (!p.has_desc || replace_desc) && plan.desc.is_none() {
+            if !p.has_desc && plan.desc.is_none() {
                 if let Some(d) = s.summary.as_deref().map(|d| tmdb::short_desc(d, DESC_MAX_CHARS)).filter(|d| !d.is_empty()) {
                     plan.desc = Some(d);
                     a.descs += 1;
