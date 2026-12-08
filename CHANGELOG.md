@@ -4,7 +4,7 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
-## 0.15.0 — 2026-12-07: Live, New and Repeat tags
+## 0.14.2 — 2026-12-07: Live, New and Repeat tags
 
 ### Added
 - TV Guide: programmes show **LIVE**, **NEW**, **PREMIERE**, **REPEAT** and
