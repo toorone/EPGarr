@@ -1167,6 +1167,7 @@ fn plan_all(
                 extra_category: plan.category.as_deref(),
                 group: group.as_deref(),
                 star: plan.star.as_ref().map(|(_, v)| v.as_str()),
+                tags: xmltv::tag_list(p.tags).as_deref(),
             })?;
         }
         if plans.send(plan).is_err() {

@@ -530,6 +530,18 @@ main.wide { max-width: none; }
 .g-p.past { opacity: 0.5; }
 .g-p.sel { box-shadow: 0 0 0 2px var(--accent), var(--shadow-3); }
 .g-t { font-size: 0.85rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Live, New, Repeat… on a programme (before its title) and in its details. */
+.g-flag { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); }
+.g-t .g-flag { display: inline-block; margin-right: 0.35rem; padding: 0 0.3rem; border-radius: 4px; border: 1px solid currentColor; line-height: 1.35; vertical-align: 1px; }
+.g-tag.g-flag { font-size: 0.72rem; }
+.g-flag.f-live { color: #ff6b6b; }
+.g-flag.f-new, .g-flag.f-premiere { color: #3ecf7f; }
+.g-flag.f-last-chance { color: #f2a93b; }
+.g-flag.f-repeat { color: #8b95a7; }
+.g-flag.f-hd, .g-flag.f-4k, .g-flag.f-cc { color: #79a8ff; }
+@media (prefers-color-scheme: light) {
+  .g-flag.f-live { color: #d62f2f; } .g-flag.f-new, .g-flag.f-premiere { color: #13874b; } .g-flag.f-last-chance { color: #b26b06; } .g-flag.f-repeat { color: #5b6475; } .g-flag.f-hd, .g-flag.f-4k, .g-flag.f-cc { color: #2f62c9; }
+}
 .g-m { font-size: 0.74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .g-none { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; color: var(--muted); font-size: 0.82rem; font-style: italic; }
 .g-loading {

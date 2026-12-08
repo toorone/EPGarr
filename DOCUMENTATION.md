@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.14.1**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.0**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -102,7 +102,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.14.1`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.0`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -187,9 +187,23 @@ The guide as it was built, channel by channel.
 
 Your place, day and group are remembered for 30 minutes when you go to another page and back. Programmes that ended more than a day ago are not shown.
 
+### Tags: Live, New, Repeat…
+
+When the source says so, a programme shows small tags before its title:
+
+| Tag | When the source has |
+|---|---|
+| **LIVE** (red) | `<live/>` |
+| **NEW** (green) | `<new/>` |
+| **PREMIERE** (green) | `<premiere>` |
+| **REPEAT** (grey) | `<previously-shown>` (not shown together with NEW) |
+| **LAST CHANCE** (orange) | `<last-chance>` |
+
+The details also show **HD** or **4K** (from `<video><quality>`) and **CC** (from `<subtitles>`). Hover a programme to see its tags too. Sources that do not mark their programmes get no tags. The guide files are not changed: these come from the source and stay in it.
+
 ### Programme details
 
-Click a programme: poster, title, episode, time, channel, age rating, IMDb stars, categories, description, and on which service it was found. Esc or × closes it.
+Click a programme: poster, title, tags, episode, time, channel, age rating, IMDb stars, categories, description, and on which service it was found. Esc or × closes it.
 
 ### Identify: pick the right title yourself (admins)
 

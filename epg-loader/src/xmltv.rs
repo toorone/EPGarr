@@ -47,6 +47,36 @@ pub struct ProgInfo {
     pub has_rating: bool,
     /// Has a <star-rating> already (an IMDb one is then not added).
     pub has_star: bool,
+    /// Live, New, Repeat and the like, from the source's own elements (`TAG_*` bits).
+    pub tags: u8,
+}
+
+pub const TAG_LIVE: u8 = 1;
+pub const TAG_NEW: u8 = 2;
+pub const TAG_PREMIERE: u8 = 4;
+pub const TAG_REPEAT: u8 = 8;
+pub const TAG_LAST: u8 = 16;
+pub const TAG_HD: u8 = 32;
+pub const TAG_UHD: u8 = 64;
+pub const TAG_CC: u8 = 128;
+
+/// The tags shown in the TV Guide, e.g. "Live,New", or None.
+pub fn tag_list(tags: u8) -> Option<String> {
+    const NAMES: [(u8, &str); 8] = [
+        (TAG_LIVE, "Live"),
+        (TAG_NEW, "New"),
+        (TAG_PREMIERE, "Premiere"),
+        (TAG_REPEAT, "Repeat"),
+        (TAG_LAST, "Last chance"),
+        (TAG_UHD, "4K"),
+        (TAG_HD, "HD"),
+        (TAG_CC, "CC"),
+    ];
+    // New and Repeat do not go together: a source that says both means a new episode.
+    let tags = if tags & TAG_NEW != 0 { tags & !TAG_REPEAT } else { tags };
+    let tags = if tags & TAG_UHD != 0 { tags & !TAG_HD } else { tags };
+    let v: Vec<&str> = NAMES.iter().filter(|(b, _)| tags & b != 0).map(|(_, n)| *n).collect();
+    (!v.is_empty()).then(|| v.join(","))
 }
 
 #[cfg(test)]
@@ -172,6 +202,16 @@ fn note_child(top: &mut Top, e: &BytesStart) {
             }
             b"rating" => p.has_rating = true,
             b"star-rating" => p.has_star = true,
+            b"live" => p.tags |= TAG_LIVE,
+            b"new" => p.tags |= TAG_NEW,
+            b"premiere" => p.tags |= TAG_PREMIERE,
+            b"previously-shown" => p.tags |= TAG_REPEAT,
+            b"last-chance" => p.tags |= TAG_LAST,
+            b"subtitles" => {
+                if attr(e, b"type").is_none_or(|t| t != "deaf-signed") {
+                    p.tags |= TAG_CC;
+                }
+            }
             b"episode-num" => p.is_tv = true,
             _ => {}
         },
@@ -217,6 +257,15 @@ fn finish_child(top: &mut Top, name: &[u8], text: &str) {
             b"rating" => {
                 if p.rating.is_none() {
                     p.rating = Some(t.to_string());
+                }
+            }
+            // <video><quality>HDTV</quality></video> (its other parts are in the text too).
+            b"video" => {
+                let q = t.to_ascii_uppercase();
+                if q.contains("UHD") || q.contains("4K") || q.contains("2160") {
+                    p.tags |= TAG_UHD;
+                } else if q.contains("HD") || q.contains("1080") || q.contains("720") {
+                    p.tags |= TAG_HD;
                 }
             }
             _ => {}
@@ -299,7 +348,7 @@ impl<R: BufRead> Scanner<R> {
                 }
                 Event::Text(t) => {
                     // <rating><value>PG</value></rating>: the value is one level deeper.
-                    if self.child.is_some() && (self.depth == 3 || (self.depth == 4 && self.child.as_deref() == Some(&b"rating"[..]))) {
+                    if self.child.is_some() && (self.depth == 3 || (self.depth == 4 && matches!(self.child.as_deref(), Some(b"rating" | b"video")))) {
                         self.text.push_str(&text_of(&t));
                     }
                 }
@@ -642,6 +691,22 @@ mod tests {
         for kept in ["https://x/a.png", "https://x/al.jpg", "https://x/keep.jpg"] {
             assert!(out.contains(kept), "{kept} in {out}");
         }
+    }
+
+    #[test]
+    fn live_new_repeat_and_the_like_are_read() {
+        let xml = br#"<tv><programme start="1" channel="A"><title>A</title><live/><new/><previously-shown/><video><present>yes</present><quality>HDTV</quality></video><subtitles type="teletext"/></programme>
+<programme start="2" channel="A"><title>B</title><previously-shown start="20200101"/><premiere>First time</premiere><last-chance/></programme>
+<programme start="3" channel="A"><title>C</title><video><quality>UHD</quality></video><subtitles type="deaf-signed"/></programme>
+<programme start="4" channel="A"><title>D</title></programme></tv>"#;
+        let s = scan(xml).unwrap();
+        let tags: Vec<Option<String>> = s.programmes.iter().map(|p| tag_list(p.tags)).collect();
+        assert_eq!(
+            tags,
+            vec![Some("Live,New,HD,CC".into()), Some("Premiere,Repeat,Last chance".into()), Some("4K".into()), None]
+        );
+        // Passed through untouched.
+        assert_eq!(rewrite(xml, &HashMap::new(), &[]).unwrap(), xml.to_vec());
     }
 
     #[test]

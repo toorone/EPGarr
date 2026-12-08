@@ -173,7 +173,7 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
         let row = conn
             .query_row(
                 "SELECT p.id, p.channel_pos, p.start, p.stop, p.title, p.sub_title, p.episode, p.descr, p.icon, p.rating,
-                        p.categories, p.group_name, c.name, c.logo, p.star
+                        p.categories, p.group_name, c.name, c.logo, p.star, p.tags
                  FROM guide_programmes p JOIN guide_channels c ON c.pos = p.channel_pos AND c.guide_id = p.guide_id
                  WHERE p.id = ?1",
                 params![id],
@@ -186,6 +186,7 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
                         "categories": serde_json::from_str::<Value>(&cats).unwrap_or(json!([])),
                         "group": r.get::<_, Option<String>>(11)?, "channel": r.get::<_, String>(12)?, "logo": r.get::<_, Option<String>>(13)?,
                         "star": r.get::<_, Option<String>>(14)?,
+                        "tags": r.get::<_, Option<String>>(15)?,
                     }))
                 },
             )
@@ -215,7 +216,7 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
         }
         let list = ch.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",");
         let sql = format!(
-            "SELECT id, channel_pos, start, stop, title, episode, group_name FROM guide_programmes
+            "SELECT id, channel_pos, start, stop, title, episode, group_name, tags FROM guide_programmes
              WHERE guide_id = ?1 AND channel_pos IN ({list}) AND start < ?2 AND stop > ?3 ORDER BY channel_pos, start"
         );
         let mut st = conn.prepare(&sql)?;
@@ -223,7 +224,8 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
             .query_map(params![gid, to, from], |r| {
                 Ok(json!([
                     r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?,
-                    r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?
+                    r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?,
+                    r.get::<_, Option<String>>(7)?
                 ]))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

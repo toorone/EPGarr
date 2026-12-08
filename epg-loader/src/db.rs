@@ -206,6 +206,10 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE tmdb_manual ADD COLUMN service TEXT NOT NULL DEFAULT 'tmdb';
     "#,
+    // 7: Live, New, Repeat and the like, for the TV Guide.
+    r#"
+    ALTER TABLE guide_programmes ADD COLUMN tags TEXT;
+    "#,
 ];
 
 pub fn open(data_dir: &Path) -> Result<Connection> {
@@ -397,6 +401,8 @@ pub struct GuideProgramme<'a> {
     pub group: Option<&'a str>,
     /// Star rating shown in the TV Guide, e.g. "IMDb 7.8/10".
     pub star: Option<&'a str>,
+    /// "Live,New", see `xmltv::tag_list`.
+    pub tags: Option<&'a str>,
 }
 
 pub const SPOOL_PREFIX: &str = "spool-";
@@ -433,7 +439,7 @@ impl Spool {
         conn.execute_batch(
             "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
              CREATE TABLE p (id INTEGER PRIMARY KEY, channel INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, title TEXT NOT NULL,
-                 sub_title TEXT, episode TEXT, descr TEXT, icon TEXT, rating TEXT, categories TEXT NOT NULL, group_name TEXT, star TEXT);
+                 sub_title TEXT, episode TEXT, descr TEXT, icon TEXT, rating TEXT, categories TEXT NOT NULL, group_name TEXT, star TEXT, tags TEXT);
              BEGIN;",
         )?;
         Ok(Spool { conn, path, pending: 0 })
@@ -449,8 +455,8 @@ impl Spool {
         let cats = serde_json::to_string(&cats)?;
         self.conn
             .prepare_cached(
-                "INSERT INTO p (channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                "INSERT INTO p (channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )?
             .execute(params![
                 p.channel as i64,
@@ -464,7 +470,8 @@ impl Spool {
                 p.rating,
                 cats,
                 p.group,
-                p.star
+                p.star,
+                p.tags
             ])?;
         self.pending += 1;
         if self.pending >= SPOOL_BATCH {
@@ -523,8 +530,8 @@ pub fn replace_guide(conn: &Connection, guide_id: i64, channels: &[GuideChannel]
             }
         }
         let n = tx.execute(
-            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star)
-             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star
+            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags)
+             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags
              FROM spool.p ORDER BY channel, start, id",
             params![guide_id],
         )?;
@@ -921,6 +928,7 @@ mod tests {
             extra_category: Some("Movie"),
             group: Some("Movie"),
             star: None,
+            tags: Some("Live"),
         };
         let dir = std::env::temp_dir().join(format!("epgarr-spool-{}", std::process::id()));
         let fill = |list: &[&'static str]| {
@@ -973,7 +981,7 @@ mod tests {
         let mut sp = Spool::create(&dir).unwrap();
         let add = |sp: &mut Spool, channel: usize, start: i64, stop: i64, group: Option<&str>| {
             sp.add(&GuideProgramme { channel, start, stop, title: "T", sub_title: None, episode: None, desc: None, icon: None, rating: None,
-                categories: &[], extra_category: None, group, star: None }).unwrap()
+                categories: &[], extra_category: None, group, star: None, tags: None }).unwrap()
         };
         // Out of order; no stop: the next start, or half an hour (the last one, or the next starts at the same time).
         add(&mut sp, 0, 5000, 0, Some("News"));

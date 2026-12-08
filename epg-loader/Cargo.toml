@@ -1,6 +1,6 @@
 [package]
 name = "epg-loader"
-version = "0.14.1"
+version = "0.15.0"
 edition = "2021"
 description = "Enriches an XMLTV guide with channel logos, TMDB posters, ratings and categories for Emby"
 publish = false

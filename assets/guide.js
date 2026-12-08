@@ -45,6 +45,10 @@
     if (text != null) n.textContent = text;
     return n;
   }
+  // Live, New, Repeat… from the source. The guide shows the ones about the airing; the details all.
+  var GRID_TAGS = { 'Live': 1, 'New': 1, 'Premiere': 1, 'Repeat': 1, 'Last chance': 1 };
+  function tagList(s) { return s ? String(s).split(',').filter(Boolean) : []; }
+  function tagClass(t) { return 'g-flag f-' + t.toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
   function slug(g) {
     var s = String(g || '').toLowerCase().replace(/[^a-z]/g, '');
     return GROUPS.indexOf(s) >= 0 ? s : (s ? 'other' : 'nogroup');
@@ -221,9 +225,13 @@
       b.dataset.stop = p[3];
       if (p[2] <= S.now && p[3] > S.now) b.classList.add('on');
       if (p[3] <= S.now) b.classList.add('past');
-      b.appendChild(make('span', 'g-t', p[4] || 'Untitled'));
+      var t = make('span', 'g-t');
+      var flags = tagList(p[7]).filter(function (f) { return GRID_TAGS[f]; });
+      flags.forEach(function (f) { t.appendChild(make('span', tagClass(f), f)); });
+      t.appendChild(document.createTextNode(p[4] || 'Untitled'));
+      b.appendChild(t);
       b.appendChild(make('span', 'g-m', hm(p[2]) + '–' + hm(p[3]) + (p[5] ? ' · ' + p[5] : '')));
-      b.title = (p[4] || '') + '\n' + hm(p[2]) + '–' + hm(p[3]);
+      b.title = (p[4] || '') + (flags.length ? ' (' + flags.join(', ') + ')' : '') + '\n' + hm(p[2]) + '–' + hm(p[3]);
       row.appendChild(b);
     });
     return row;
@@ -414,6 +422,7 @@
       ch.appendChild(document.createTextNode(p.channel || ''));
       detail.appendChild(ch);
       var tags = make('div', 'g-d-tags');
+      tagList(p.tags).forEach(function (f) { tags.appendChild(make('span', 'g-tag ' + tagClass(f), f)); });
       if (p.rating) tags.appendChild(make('span', 'g-tag rating', p.rating));
       if (p.star) tags.appendChild(make('span', 'g-tag star', '\u2605 IMDb ' + p.star));
       (p.categories || []).forEach(function (c) { tags.appendChild(make('span', 'g-tag', c)); });

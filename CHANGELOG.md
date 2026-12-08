@@ -4,6 +4,18 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.0 — 2026-12-07: Live, New and Repeat tags
+
+### Added
+- TV Guide: programmes show **LIVE**, **NEW**, **PREMIERE**, **REPEAT** and
+  **LAST CHANCE** tags before their title when the source marks them, each in
+  its own colour. The programme details show them too, with **HD** / **4K** and
+  **CC** (subtitles).
+
+### When you update
+- The database is upgraded to version 7 when the container starts.
+- Build your guides once (Build all guides now) to see the tags.
+
 ## 0.14.1 — 2026-12-05: the source's descriptions are kept
 
 ### Changed
