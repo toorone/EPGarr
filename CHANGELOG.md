@@ -4,6 +4,12 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.6 — 2026-12-09: Cancel while setting up the authenticator app
+
+### Fixed
+- Your account: **Cancel** while setting up the authenticator app said the
+  code was not right instead of cancelling. It now stops the setup.
+
 ## 0.15.5 — 2026-12-09: faster Local Lineup, your own channel numbers
 
 ### Added

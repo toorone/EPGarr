@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.5**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.6**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.5`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.6`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -508,7 +508,7 @@ Add users, change passwords, make someone admin or viewer, disable, enable or de
 
 Every user (viewers too) can turn it on under **Your account** (click your name at the bottom of the menu). Admins also find it at the top of Settings › Users: **Set up two-factor sign-in** (or **Manage two-factor sign-in** once it is on), and **Set up** in their own row of the users table. Then the password alone is not enough: a second step follows on its own page. It has to be done within 5 minutes, with at most 5 wrong tries; then you log in again.
 
-**Authenticator app (TOTP).** **Set up an authenticator app** shows a QR code and the key as text, for any app that makes 6-digit codes every 30 seconds (Google or Microsoft Authenticator, 1Password, Bitwarden, Aegis…). Enter a code to turn it on. A code works once; one 30 seconds early or late is accepted. Check the time on the phone if codes are refused.
+**Authenticator app (TOTP).** **Set up an authenticator app** shows a QR code and the key as text, for any app that makes 6-digit codes every 30 seconds (Google or Microsoft Authenticator, 1Password, Bitwarden, Aegis…). Enter a code to turn it on, or **Cancel** to stop without turning it on. A code works once; one 30 seconds early or late is accepted. Check the time on the phone if codes are refused.
 
 **Backup codes.** Turning the app on makes 10 backup codes, shown once (**Copy** them). Each works once instead of a code. **New backup codes** (with your password) makes 10 new ones and the old ones stop working. **Turn off** (with your password) turns the app off.
 

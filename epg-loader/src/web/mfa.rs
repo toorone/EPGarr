@@ -731,7 +731,7 @@ pub async fn account_get(State(app): State<Shared>, headers: HeaderMap) -> Respo
         let grouped: String = secret.as_bytes().chunks(4).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join(" ");
         format!(
             r#"<div class="mfa-setup"><div class="mfa-qr" aria-label="QR code for your authenticator app">{qr}</div><div><ol class="mfa-steps"><li>Open your authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis…) and add an account.</li><li>Scan the code, or type this key: <code class="mfa-secret">{grouped}</code></li><li>Enter the 6-digit code it shows.</li></ol>
-<form method="post" autocomplete="off">{csrf}<input type="hidden" name="action" value="totp_confirm"><label for="tc">Code from the app</label><input type="text" id="tc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required class="short" autofocus><div class="form-actions"><button>Turn on</button><button class="ghost" name="action" value="totp_cancel" formnovalidate>Cancel</button></div></form></div></div>"#,
+<form method="post" autocomplete="off">{csrf}<label for="tc">Code from the app</label><input type="text" id="tc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required class="short" autofocus><div class="form-actions"><button name="action" value="totp_confirm">Turn on</button><button class="ghost" name="action" value="totp_cancel" formnovalidate>Cancel</button></div></form></div></div>"#,
             qr = qr_svg(&uri),
         )
     } else if u.totp.is_some() {
