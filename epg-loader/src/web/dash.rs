@@ -165,8 +165,16 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
     }
 
     let history = history_card(&conn, &guides);
+    // Until this admin has a second step at login, a small reminder.
+    let mfa_note = match ctx.user.as_deref().and_then(|u| super::auth::find_user(&app.data_dir, u)) {
+        Some(u) if !super::mfa::enabled(&u) => format!(
+            r#"<div class="mfa-note">{lock}<p><strong>Turn on two-factor sign-in.</strong> Your admin account logs in with only a password. Add an authenticator app or a security key in <a href="account">Your account</a>.</p><a class="button secondary" href="account">Set it up</a></div>"#,
+            lock = icon("lock"),
+        ),
+        _ => String::new(),
+    };
     let body = format!(
-        r#"{tiles}{setup}<div class="card"><div class="hero-head"><h2>{list}Your guides</h2><a href="guides">Manage guides</a></div><p class="hint mb08">Add a guide's address as an XMLTV guide source in your media server (Emby, Plex, Jellyfin or any XMLTV client).</p><div class="guide-rows" data-live-order>{rows}</div></div>{history}{sig}<script src="assets/page-dashboard.js?v={v}"></script>"#,
+        r#"{mfa_note}{tiles}{setup}<div class="card"><div class="hero-head"><h2>{list}Your guides</h2><a href="guides">Manage guides</a></div><p class="hint mb08">Add a guide's address as an XMLTV guide source in your media server (Emby, Plex, Jellyfin or any XMLTV client).</p><div class="guide-rows" data-live-order>{rows}</div></div>{history}{sig}<script src="assets/page-dashboard.js?v={v}"></script>"#,
         list = icon("list"),
         sig = live_sig((guides.iter().map(|g| (g.id, &g.name, &g.slug, g.enabled)).collect::<std::collections::BTreeSet<_>>(), !setup.is_empty())),
         v = env!("CARGO_PKG_VERSION"),

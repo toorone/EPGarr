@@ -1029,6 +1029,11 @@ table.compact td { vertical-align: middle; }
 .mfa-setup { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .mfa-qr { padding: 10px; background: #fff; border-radius: 12px; line-height: 0; }
 .mfa-qr svg { width: 200px; height: 200px; display: block; }
+.mfa-note { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; padding: 0.6rem 0.9rem; border: 1px solid rgba(255, 184, 77, 0.35); border-radius: 12px; background: rgba(255, 184, 77, 0.07); }
+.mfa-note > svg { flex: none; width: 20px; height: 20px; color: #ffb84d; }
+.mfa-note p { margin: 0; flex: 1; font-size: 0.9rem; }
+.mfa-note .button { margin: 0; white-space: nowrap; }
+.mfa-https { margin-top: 0; }
 .mfa-steps { margin: 0 0 1rem; padding-left: 1.2rem; display: grid; gap: 0.45rem; }
 .mfa-secret { font-size: 0.95rem; letter-spacing: 0.05em; user-select: all; word-break: break-all; }
 .code-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.4rem 1rem; margin: 0.6rem 0 1rem; padding-left: 1.6rem; }

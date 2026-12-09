@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.11**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.12**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.11`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.12`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -140,7 +140,7 @@ Notes:
 
 ## 5. The pages
 
-The menu on the left: **Dashboard**, **TV Guide**, **Activity**, **Guides**, **Settings**. Viewers only have the TV Guide.
+The menu on the left: **Dashboard**, **TV Guide**, **Guides**, **Activity**, **Settings**. Viewers only have the TV Guide.
 
 - **Guides** shows an arrow when you point at it, and a list to its right with its two pages: **XML Guides** and **Local Lineup**. Clicking Guides itself opens XML Guides. On a phone, where nothing can be pointed at, tabs at the top of both pages switch between them instead.
 
@@ -153,6 +153,7 @@ Pages update by themselves. They wait while you type, have a dialog open or drag
 
 ## 6. Dashboard
 
+- **Turn on two-factor sign-in** (top, orange): shown while you, the admin who is logged in, have neither an authenticator app nor a security key. **Set it up** opens Your account; it goes away once one is on.
 - **The bar at the top**: guides (and how many are on), channels, programmes, how many programmes have a poster and how many channels a logo. Hover for the exact numbers.
 - **Get started**, until it is done.
 - **Your guides**: name and status, when each was updated and will be next, channels, and its address with **XML | GZ** and **Copy**. **Manage guides** opens Guides › XML Guides, where guides are built and changed.
@@ -523,7 +524,7 @@ Every user (viewers too) can turn it on under **Your account** (click your name 
 
 **Backup codes.** Turning the app on makes 10 backup codes, shown once (**Copy** them). Each works once instead of a code. **New backup codes** (with your password) makes 10 new ones and the old ones stop working. **Turn off** (with your password) turns the app off.
 
-**Security keys and passkeys (WebAuthn).** **Add a security key or passkey**: a USB or NFC key such as a YubiKey, or a passkey of Windows Hello, Touch ID, Android or iCloud Keychain. Give it a name; up to 10 per user; **Remove** takes one away. At login, **Use a security key or passkey** asks for it. Passkeys only work when EPGarr is opened by a **name with https** (behind a reverse proxy) or on `localhost`; browsers refuse them on an IP address or plain http, and the page says so. A key belongs to the name it was added on: opened by another name, add it again.
+**Security keys and passkeys (WebAuthn).** **Add a security key or passkey**: a USB or NFC key such as a YubiKey, or a passkey of Windows Hello, Touch ID, Android or iCloud Keychain. Give it a name; up to 10 per user; **Remove** takes one away. At login, **Use a security key or passkey** asks for it. Passkeys only work when EPGarr is opened by a **name with https** (behind a reverse proxy) or on `localhost`; browsers refuse them on an IP address or plain http, and the page says so up front, also where it does work. A key belongs to the name it was added on: opened by another name, add it again.
 
 With both set up, either one will do at login.
 

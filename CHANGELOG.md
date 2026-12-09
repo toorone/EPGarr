@@ -4,6 +4,18 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.12 — 2026-12-09: menu order, two-factor reminder
+
+### Changed
+- The menu on the left is now Dashboard, TV Guide, Guides, Activity,
+  Settings (Guides above Activity).
+- Your account › Security keys and passkeys says up front that they only
+  work over https (e.g. behind a reverse proxy) or on localhost.
+
+### Added
+- Dashboard: a small reminder to turn on two-factor sign-in, linking to Your
+  account, until the admin who is logged in has it on.
+
 ## 0.15.11 — 2026-12-09: tidier Activity, Settings and guide cards
 
 ### Changed

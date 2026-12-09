@@ -146,8 +146,8 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
             [
                 item("dashboard", "./", "Dashboard", "dashboard"),
                 item("guide", "tv", "TV Guide", "grid"),
-                item("activity", "activity", "Activity", "pulse").replacen("<a class=\"item", "<a id=\"nav-activity\" class=\"item", 1),
                 guides_item.clone(),
+                item("activity", "activity", "Activity", "pulse").replacen("<a class=\"item", "<a id=\"nav-activity\" class=\"item", 1),
                 item("settings", "settings", "Settings", "settings"),
             ]
             .concat()
