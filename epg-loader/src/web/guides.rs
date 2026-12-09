@@ -52,7 +52,7 @@ pub fn same_source(a: &str, b: &str) -> bool {
     !a.trim().is_empty() && source_key(a) == source_key(b)
 }
 
-fn unique_slug(guides: &[db::Guide], name: &str, except: i64) -> String {
+pub fn unique_slug(guides: &[db::Guide], name: &str, except: i64) -> String {
     let base = db::slugify(name);
     let taken: Vec<&str> = guides.iter().filter(|g| g.id != except).map(|g| g.slug.as_str()).collect();
     let mut slug = base.clone();
@@ -89,11 +89,17 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         q.get("edit").and_then(|id| id.parse::<i64>().ok()).and_then(|id| guides.iter().find(|g| g.id == id)).map(|g| form_data(&headers, g))
     };
     let body = format!(
-        r#"<div class="set-layout">{nav}<div class="set-panels set-panels-wide"><div class="set-panel-head"><h2>Guides</h2><button type="button" class="button" data-add>+ Add guide</button></div>{}</div></div>"#,
+        r#"{nav}<div class="set-panel-head"><h2>XML Guides</h2><button type="button" class="button" data-add>+ Add guide</button></div>{}"#,
         render(&app, &ctx, &headers, &guides, open),
-        nav = super::settings::tabs_nav(true),
+        nav = guides_tabs("guides"),
     );
     html_page(&ctx, page(&ctx, "guides", "Guides", "", &body))
+}
+
+/// The two pages under Guides in the menu, as tabs at the top (for touch screens, where there is no hover).
+pub fn guides_tabs(on: &str) -> String {
+    let t = |key: &str, label: &str| format!(r#"<a href="{key}"{cur}>{label}</a>"#, cur = if key == on { r#" class="active" aria-current="page""# } else { "" });
+    format!(r#"<nav class="page-tabs" aria-label="Guides">{}{}</nav>"#, t("guides", "XML Guides"), t("lineup", "Local Lineup"))
 }
 
 fn render(app: &Shared, ctx: &Ctx, headers: &HeaderMap, guides: &[db::Guide], open: Option<serde_json::Value>) -> String {
@@ -201,6 +207,13 @@ pub fn check_source(src: &str, data_dir: &std::path::Path, allow_lan: bool) -> O
     }
     if src.starts_with('/') {
         return crate::source::check_path(src, data_dir);
+    }
+    if let Some(id) = src.strip_prefix("sd:") {
+        let ok = !id.is_empty() && id.len() <= 60 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        return (!ok).then_some("A Schedules Direct source is sd: and a lineup id, e.g. sd:USA-IL57303-X.");
+    }
+    if let Some(name) = src.strip_prefix("gn:") {
+        return crate::lineup::id_file_path(data_dir, name).is_none().then_some("A Gracenote-ID source is gn: and the name of an .m3u or .csv file in /data/sources.");
     }
     match reqwest::Url::parse(src) {
         Ok(u) if ["http", "https"].contains(&u.scheme()) && u.host_str().is_some_and(|h| !h.is_empty()) => {

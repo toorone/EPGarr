@@ -45,7 +45,8 @@ epg-loader --data-dir DIR [--output-dir DIR] [--dry-run] [--no-tmdb] [--guide SL
 | File | Purpose |
 |---|---|
 | `src/main.rs` | CLI, build pipeline, schedule, lock, status and run history |
-| `src/web/` | The web pages: login and users, Dashboard, Guides, TV Guide, Activity, Settings, backups, channel logo uploads |
+| `src/web/` | The web pages: login and users, two-factor sign-in (`mfa.rs`: TOTP, backup codes, WebAuthn), Dashboard, Guides, Local Lineup, TV Guide, Activity, Settings, backups, channel logo uploads |
+| `src/lineup.rs` | Local lineups: FCC stations, national networks, Gracenote-ID files, the Schedules Direct client, `sd:`/`gn:` guide sources, matching, M3U |
 | `src/db.rs` | epg.db schema, migrations, settings, overrides, runs |
 | `src/checks.rs` | `check` command (connection and source tests) |
 | `src/xmltv.rs` | Streaming parse and pass-through rewrite (quick-xml) |
@@ -54,7 +55,7 @@ epg-loader --data-dir DIR [--output-dir DIR] [--dry-run] [--no-tmdb] [--guide SL
 | `src/imdb.rs`, `tvmaze.rs`, `sportsdb.rs`, `tvlogos.rs` | IMDb ratings, TVmaze, TheSportsDB, tv-logos |
 | `src/enrich.rs` | Background lookups |
 | `src/groups.rs` | Group selection and `rules.toml` |
-| `src/source.rs` | Download, gzip detection by magic bytes |
+| `src/source.rs` | Download, gzip detection by magic bytes; `sd:` and `gn:` sources are written by `lineup.rs` |
 | `src/config.rs`, `timeutil.rs`, `output.rs` | Settings, XMLTV dates, atomic writes |
 | `rules.toml` | Default category rules, built in and copied to the data folder |
 | `tests/sample.xml` | Sample XMLTV for the unit tests |

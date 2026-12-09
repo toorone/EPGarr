@@ -55,6 +55,10 @@ pub fn icon(name: &str) -> String {
         "x" => r#"<path d="M18 6 6 18M6 6l12 12"/>"#,
         "user" => r#"<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>"#,
         "check" => r#"<path d="M20 6 9 17l-5-5"/>"#,
+        "chevron" => r#"<path d="m9 6 6 6-6 6"/>"#,
+        "pin" => r#"<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>"#,
+        "lock" => r#"<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>"#,
+        "key" => r#"<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>"#,
         "logout" => r#"<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>"#,
         _ => "",
     };
@@ -91,8 +95,7 @@ pub fn flashes(list: &[(String, String)]) -> String {
 /// A full page: head, sidebar, optional toolbar (page actions), flashes and the body.
 pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> String {
     let item = |key: &str, href: &str, label: &str, ic: &str| {
-        // Guides is part of Settings.
-        let on = key == active || (key == "settings" && active == "guides");
+        let on = key == active;
         format!(
             r#"<a class="item{cls}" href="{href}"{cur} title="{label}">{icon}<span class="label">{label}</span></a>"#,
             cls = if on { " active" } else { "" },
@@ -100,11 +103,27 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
             icon = icon(ic),
         )
     };
+    // Guides: XML Guides and Local Lineup, in a flyout to the right on hover.
+    let guides_item = {
+        let on = active == "guides" || active == "lineup";
+        let sub = |key: &str, href: &str, label: &str| {
+            format!(r#"<a href="{href}" role="menuitem"{cur}>{label}</a>"#, cur = if key == active { r#" class="active" aria-current="page""# } else { "" })
+        };
+        format!(
+            r#"<div class="nav-group{cls}"><a class="item{cls}" href="guides" title="Guides" aria-haspopup="true">{icon}<span class="label">Guides</span><span class="nav-arrow">{chev}</span></a><div class="nav-fly" role="menu" aria-label="Guides"><div class="nav-fly-box"><span class="nav-fly-title">Guides</span>{xml}{lineup}</div></div></div>"#,
+            cls = if on { " active" } else { "" },
+            icon = icon("list"),
+            chev = icon("chevron"),
+            xml = sub("guides", "guides", "XML Guides"),
+            lineup = sub("lineup", "lineup", "Local Lineup"),
+        )
+    };
     let user = esc(ctx.user.as_deref().unwrap_or(""));
     let nav_auth = if ctx.user.is_some() {
         format!(
-            r#"<div class="nav-status">{version}</div><div class="nav-account"><span class="nav-avatar">{avatar}</span><span class="nav-who"><span class="nav-user" title="{user}">{user}</span><small>{role}</small></span><form method="post" action="logout" class="nav-logout-form">{csrf}<button type="submit" class="nav-logout" title="Log out" aria-label="Log out {user}">{out}</button></form></div>"#,
+            r#"<div class="nav-status">{version}</div><div class="nav-account"><a class="nav-avatar{acc}" href="account" title="Your account and two-factor sign-in" aria-label="Your account">{avatar}</a><a class="nav-who" href="account" title="Your account and two-factor sign-in"><span class="nav-user">{user}</span><small>{role}</small></a><form method="post" action="logout" class="nav-logout-form">{csrf}<button type="submit" class="nav-logout" title="Log out" aria-label="Log out {user}">{out}</button></form></div>"#,
             avatar = icon("user"),
+            acc = if active == "account" { " active" } else { "" },
             role = if ctx.admin { "Admin" } else { "Viewer" },
             out = icon("logout"),
             csrf = csrf_field(ctx),
@@ -128,8 +147,8 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
                 item("dashboard", "./", "Dashboard", "dashboard"),
                 item("guide", "tv", "TV Guide", "grid"),
                 item("activity", "activity", "Activity", "pulse").replacen("<a class=\"item", "<a id=\"nav-activity\" class=\"item", 1),
-                // Settings opens on its first section, Guides.
-                item("settings", "guides", "Settings", "settings"),
+                guides_item.clone(),
+                item("settings", "settings", "Settings", "settings"),
             ]
             .concat()
         } else {

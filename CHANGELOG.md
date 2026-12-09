@@ -4,6 +4,44 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.0 — 2026-12-09: Local Lineup, two-factor sign-in
+
+### Added
+- **Local Lineup** (Guides › Local Lineup): enter a US zip code and see the
+  channels there.
+  - Over-the-air stations near the zip code, from the FCC's public station
+    data (network and channel number included), within 25 to 100 miles.
+  - Optionally a list of well-known national networks.
+  - Exact cable, satellite and antenna lineups from a **Schedules Direct**
+    account, and lineups from a **Gracenote-ID file** you put in
+    `data/sources` (M3U with `tvc-guide-stationid`, or CSV).
+  - Each channel shows whether it is **found** in one of your guides, a
+    **fuzzy match**, or **not found**.
+  - **Export M3U** and **Export XMLTV** for the ticked channels, with
+    call-sign style ids like `WGNTV.us`. The M3U's stream address is a
+    template (an HDHomeRun's by default).
+  - **Make a guide** from a Schedules Direct lineup or a Gracenote-ID file:
+    the guide (source `sd:<lineup>` or `gn:<file>`) is downloaded from
+    Schedules Direct each time it is built. Nothing from Schedules Direct or
+    Gracenote is stored by EPGarr: no lineup database, only your choices.
+- Settings › **Lineups**: the Schedules Direct account (only the password's
+  hash is saved), days to download, and the M3U stream address.
+- **Two-factor sign-in**, per user, under **Your account** (click your name in
+  the menu): an authenticator app (QR code, 10 backup codes) and/or security
+  keys and passkeys (WebAuthn). Admins can **Reset 2FA** for a user in
+  Settings › Users, which also shows who has it on.
+- **Your account** page: change your own password (viewers too).
+
+### Changed
+- The menu has **Guides**, with an arrow and a flyout to its right: **XML
+  Guides** (the guides page, moved out of Settings) and **Local Lineup**.
+- Settings: the sections are **tabs across the top**, like the rest of the
+  app. The unsaved-changes bar stays.
+
+### When you update
+- Nothing to do. Passkeys need EPGarr opened by a name over https (a reverse
+  proxy), or on localhost.
+
 ## 0.14.2 — 2026-12-07: Live, New and Repeat tags
 
 ### Added

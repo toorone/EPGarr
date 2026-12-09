@@ -28,6 +28,7 @@ mod db;
 mod enrich;
 mod groups;
 mod imdb;
+mod lineup;
 mod logos;
 mod output;
 mod source;

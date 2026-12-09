@@ -331,6 +331,14 @@ fn setting_ok(key: &str, value: &str) -> bool {
         "refresh_hours" => value.parse::<f64>().is_ok_and(|h| (0.5..=168.0).contains(&h)),
         "logo_source" => ["iptv-org", "off"].contains(&value),
         "tmdb_background" | "imdb_ratings" | "replace_source" | "tvmaze" | "sportsdb" | "update_check" | "setup_done" => ["0", "1"].contains(&value),
+        "sd_username" => value.len() <= 80 && !value.chars().any(char::is_control),
+        "sd_password" => value.is_empty() || (value.len() == 40 && value.bytes().all(|c| c.is_ascii_hexdigit())),
+        "sd_days" => value.parse::<u32>().is_ok_and(|n| (1..=21).contains(&n)),
+        "lineup_stream" => value.len() <= 300 && !value.chars().any(char::is_control),
+        "lineup_zip" => value.is_empty() || (value.len() == 5 && value.bytes().all(|c| c.is_ascii_digit())),
+        "lineup_radius" => value.parse::<u32>().is_ok_and(|n| (10..=200).contains(&n)),
+        "lineup_national" => ["0", "1"].contains(&value),
+        "lineup_provider" | "lineup_skip" => value.len() <= 20_000 && !value.chars().any(char::is_control),
         "sportsdb_key" => value.len() <= 64 && value.bytes().all(|c| c.is_ascii_alphanumeric()),
         "settings_saved_at" => value.len() <= 20 && value.bytes().all(|c| c.is_ascii_digit()),
         // Nothing else is set on the pages (e.g. addresses the program fetches lists from).
@@ -501,8 +509,17 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
                     rt = if u.role == "admin" { "Viewers only see the TV Guide and cannot change anything" } else { "Admins can change everything" },
                 )
             };
+            let mfa = if super::mfa::enabled(u) {
+                format!(
+                    r#"<button class="ghost" form="user-2fa" name="username" value="{name}" data-confirm="{c}" title="Turn off two-factor sign-in, e.g. when the phone or key is lost">Reset 2FA</button>"#,
+                    c = esc(&format!("Turn off two-factor sign-in for {}? They can then log in with the password only.", u.username))
+                )
+            } else {
+                String::new()
+            };
             format!(
-                r#"<tr><td><strong>{name}</strong>{you}</td><td>{role}</td><td>{last}</td><td>{status}</td><td class="row-actions"><button type="button" class="ghost" data-pw="{name}">Change password</button>{actions}</td></tr>"#,
+                r#"<tr><td><strong>{name}</strong>{you}</td><td>{role}</td><td>{last}</td><td>{fa}</td><td>{status}</td><td class="row-actions"><button type="button" class="ghost" data-pw="{name}">Change password</button>{mfa}{actions}</td></tr>"#,
+                fa = if super::mfa::enabled(u) { format!(r#"<span class="pill pill-ok">{}</span>"#, super::mfa::summary(u)) } else { r#"<span class="muted">Off</span>"#.into() },
                 you = if is_me { r#" <span class="muted">(you)</span>"# } else { "" },
                 role = if u.role == "admin" { "Admin" } else { "Viewer" },
                 last = if u.last_login > 0 { esc(&when_long(u.last_login)) } else { r#"<span class="muted">never</span>"#.into() },
@@ -547,11 +564,12 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <form method="post" id="user-role">{csrf}<input type="hidden" name="action" value="set_role"></form>
 <form method="post" id="user-toggle">{csrf}<input type="hidden" name="action" value="toggle_user"></form>
 <form method="post" id="user-delete">{csrf}<input type="hidden" name="action" value="delete_user"></form>
+<form method="post" id="user-2fa">{csrf}<input type="hidden" name="action" value="reset_2fa"></form>
 <form method="post" id="bk-create">{csrf}<input type="hidden" name="action" value="backup_create"></form>
 <form method="post" id="bk-restore" data-confirm="Restore this backup? Your current settings, guides, users and custom logos are backed up first, then replaced.">{csrf}<input type="hidden" name="action" value="backup_restore"></form>
 <form method="post" id="bk-delete" data-confirm="Delete this backup?">{csrf}<input type="hidden" name="action" value="backup_delete"></form>
 <form method="post" id="bk-upload" enctype="multipart/form-data" data-confirm="Restore from this file? Your current state is backed up first.">{csrf}<input type="hidden" name="action" value="backup_upload"></form>
-<form method="post" autocomplete="off" id="settings-form" class="set-layout">{csrf}<input type="hidden" name="action" value="save_settings">
+<form method="post" autocomplete="off" id="settings-form" class="set-top">{csrf}<input type="hidden" name="action" value="save_settings">
 {tabs_nav}
 <div class="set-panels">
 <section class="card set-panel" id="artwork"><h2>Artwork &amp; info</h2>
@@ -586,8 +604,21 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <input type="number" id="refresh_hours" name="refresh_hours" min="0.5" max="168" step="0.5" value="{refresh_hours}" required class="short">
 <p class="hint">Default for every guide; a guide can set its own on the <a href="guides">Guides</a> page.</p>
 </section>
+<section class="card set-panel" id="lineups"><h2>Lineups</h2>
+<p class="hint mt0">For <a href="lineup">Local Lineup</a>. Over-the-air stations come from the FCC and need nothing here.</p>
+<h3 class="adv-h">Schedules Direct</h3>
+<p class="hint mt0">Optional: a paid account at schedulesdirect.org gives the exact cable, satellite and antenna lineups of your zip code, and guides from them (and from a Gracenote-ID file). Nothing from it is stored: it is downloaded when a lineup is shown or a guide is built.</p>
+<div class="row"><div><label for="sd_username">Username</label><input type="text" id="sd_username" name="sd_username" value="{sd_user}" maxlength="80" autocomplete="off"></div>
+<div><label for="sd_password_new">Password</label><input type="password" id="sd_password_new" name="sd_password_new" autocomplete="new-password" placeholder="{sd_ph}"><p class="hint">Only a hash of it is saved, as Schedules Direct asks.</p></div>
+<div><label for="sd_days">Days to download</label><input type="number" id="sd_days" name="sd_days" min="1" max="21" value="{sd_days}" class="short"><p class="hint">For guides from Schedules Direct, 1 to 21.</p></div></div>
+{sd_clear}
+<h3 class="adv-h">Export</h3>
+<label for="lineup_stream">Stream address for the M3U</label>
+<input type="text" id="lineup_stream" name="lineup_stream" value="{lineup_stream}" maxlength="300">
+<p class="hint">Made for each channel. {{number}} is the channel number, also {{callsign}}, {{id}} (e.g. WGNTV.us), {{station}} (Gracenote id) and {{name}}. The default fits an HDHomeRun. Channels from a Gracenote-ID file with their own address keep it.</p>
+</section>
 <section class="card set-panel" id="users"><h2>Users</h2>
-<div class="table-scroll"><table class="compact users-table"><thead><tr><th>Username</th><th>Role</th><th>Last login</th><th>Status</th><th></th></tr></thead><tbody data-live="users">{user_rows}</tbody></table></div>
+<div class="table-scroll"><table class="compact users-table"><thead><tr><th>Username</th><th>Role</th><th>Last login</th><th title="Two-factor sign-in">2FA</th><th>Status</th><th></th></tr></thead><tbody data-live="users">{user_rows}</tbody></table></div>
 <div class="user-pw" id="user-pw" hidden><h3 class="adv-h">Change password for <span id="user-pw-name"></span></h3>
 <input form="user-setpw" type="hidden" name="username" id="user-pw-user">
 <div class="row"><div><label for="upw1">New password</label><input form="user-setpw" type="password" id="upw1" name="new_password" autocomplete="new-password" minlength="8"><p class="hint">At least 8 characters.</p></div>
@@ -623,7 +654,12 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <div class="save-bar" id="save-bar" hidden><span>You have unsaved changes.</span><button type="button" class="ghost" id="discard">Discard</button><button type="submit">Save settings</button></div>
 </form>
 {sig}<script src="assets/page-settings.js?v={version}"></script>"##,
-        tabs_nav = tabs_nav(false),
+        tabs_nav = tabs_nav(),
+        sd_user = esc(&v("sd_username", "")),
+        sd_ph = if s.get("sd_password").is_some_and(|p| !p.is_empty()) { "Saved · leave blank to keep it" } else { "" },
+        sd_clear = if s.get("sd_password").is_some_and(|p| !p.is_empty()) { r#"<label class="check"><input type="checkbox" name="clear_sd" value="1"> Remove the saved account</label>"# } else { "" },
+        sd_days = esc(&v("sd_days", "7")),
+        lineup_stream = esc(&v("lineup_stream", crate::lineup::DEFAULT_STREAM)),
         // Other settings were saved elsewhere: show those.
         sig = super::common::live_sig(s.iter().filter(|(k, _)| k.as_str() != "settings_saved_at").collect::<std::collections::BTreeMap<_, _>>()),
         key_ph = esc(&key_ph),
@@ -656,33 +692,19 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
     html_page(&ctx, page(&ctx, "settings", "Settings", "", &body))
 }
 
-/// The Settings section list. Guides is its own page (/guides) shown inside
-/// Settings; the other sections switch in place on /settings.
-pub fn tabs_nav(on_guides: bool) -> String {
+/// The Settings sections, as tabs across the top; they switch in place.
+pub fn tabs_nav() -> String {
     let sections = [
         ("artwork", "grid", "Artwork &amp; info"),
         ("logos", "tv", "Channel logos"),
         ("schedule", "history", "Schedule"),
+        ("lineups", "pin", "Lineups"),
         ("users", "user", "Users"),
         ("backups", "history", "Backups"),
         ("advanced", "settings", "Advanced"),
     ];
-    let guides = format!(
-        r#"<a href="guides"{cur}>{}Guides</a>"#,
-        icon("list"),
-        cur = if on_guides { r#" class="active" aria-current="page""# } else { "" }
-    );
-    let rest: String = sections
-        .iter()
-        .map(|(id, ic, label)| {
-            if on_guides {
-                format!(r#"<a href="settings#{id}">{}{label}</a>"#, icon(ic))
-            } else {
-                format!(r##"<a href="#{id}" data-tab="{id}">{}{label}</a>"##, icon(ic))
-            }
-        })
-        .collect();
-    format!(r#"<nav class="set-tabs" aria-label="Settings sections">{guides}{rest}</nav>"#)
+    let tabs: String = sections.iter().map(|(id, ic, label)| format!(r##"<a href="#{id}" data-tab="{id}">{}{label}</a>"##, icon(ic))).collect();
+    format!(r#"<nav class="page-tabs set-tabs" aria-label="Settings sections">{tabs}</nav>"#)
 }
 
 fn download(ctx: &Ctx, app: &App, name: &str) -> Response {
@@ -748,12 +770,38 @@ fn save_settings(app: &Shared, ctx: &Ctx, f: &Posted) -> Response {
         errors.push("Pick a logo country from the list.");
     }
     kv.push(("logo_country", lc));
+    let sd_user = f.get("sd_username").trim().to_string();
+    if sd_user.len() > 80 || sd_user.chars().any(char::is_control) {
+        errors.push("The Schedules Direct username is not valid.");
+    }
+    let sd_pw = f.get("sd_password_new");
+    if f.has("clear_sd") {
+        kv.push(("sd_username", String::new()));
+        kv.push(("sd_password", String::new()));
+        crate::lineup::Sd::forget_token();
+    } else {
+        kv.push(("sd_username", sd_user));
+        if !sd_pw.is_empty() {
+            kv.push(("sd_password", crate::lineup::sha1_hex(&sd_pw)));
+            crate::lineup::Sd::forget_token();
+        }
+    }
+    let sd_days = f.get("sd_days").trim().parse::<u32>().ok();
+    if !sd_days.is_some_and(|n| (1..=21).contains(&n)) {
+        errors.push("Days to download from Schedules Direct must be between 1 and 21.");
+    }
+    kv.push(("sd_days", sd_days.unwrap_or(7).to_string()));
+    let stream = f.get("lineup_stream").trim().to_string();
+    if stream.len() > 300 || stream.chars().any(char::is_control) {
+        errors.push("The stream address for the M3U is too long.");
+    }
+    kv.push(("lineup_stream", if stream.is_empty() { crate::lineup::DEFAULT_STREAM.to_string() } else { stream }));
 
     if !errors.is_empty() {
         for e in errors {
             app.flash(ctx, "error", e);
         }
-        app.set_old(ctx, kv.into_iter().filter(|(k, _)| *k != "tmdb_api_key").map(|(k, v)| (k.to_string(), v)).collect());
+        app.set_old(ctx, kv.into_iter().filter(|(k, _)| *k != "tmdb_api_key" && *k != "sd_password").map(|(k, v)| (k.to_string(), v)).collect());
         return redirect(ctx, "settings");
     }
     kv.push(("settings_saved_at", timeutil::now_unix().to_string()));
@@ -838,14 +886,21 @@ fn users_action(app: &Shared, ctx: &Ctx, action: &str, f: &Posted) -> Response {
         } else {
             match auth::hash_password(&pw) {
                 Ok(hash) => {
-                    users.push(auth::User { username: name.clone(), hash, role: if f.get("role") == "viewer" { "viewer".into() } else { "admin".into() }, disabled: false, created: timeutil::now_unix(), last_login: 0 });
+                    users.push(auth::User { username: name.clone(), hash, role: if f.get("role") == "viewer" { "viewer".into() } else { "admin".into() }, created: timeutil::now_unix(), ..Default::default() });
                     msg = format!("{} {name} added.", if f.get("role") == "viewer" { "Viewer" } else { "Admin" });
                 }
                 Err(e) => err = format!("Could not set the password: {e}"),
             }
         }
     } else if let Some(i) = idx {
-        if action == "set_password" {
+        if action == "reset_2fa" {
+            if super::mfa::enabled(&users[i]) {
+                super::mfa::reset(&mut users[i]);
+                msg = format!("Two-factor sign-in is off for {}; they log in with the password only and can set it up again under their account.", users[i].username);
+            } else {
+                err = format!("{} has no two-factor sign-in.", users[i].username);
+            }
+        } else if action == "set_password" {
             if let Some(e) = auth::check_password(&pw, &repeat) {
                 err = e.into();
             } else {
@@ -938,7 +993,7 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Reque
             }
             redirect(&ctx, "./")
         }
-        "add_user" | "set_password" | "toggle_user" | "delete_user" | "set_role" => users_action(&app, &ctx, &action, &f),
+        "add_user" | "set_password" | "toggle_user" | "delete_user" | "set_role" | "reset_2fa" => users_action(&app, &ctx, &action, &f),
         "backup_create" => {
             match backup_create(&app, "manual") {
                 Ok(n) => app.flash(&ctx, "ok", format!("Backup made: {n}")),

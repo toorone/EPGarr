@@ -34,6 +34,11 @@ pub fn check_path(path: &str, data_dir: &Path) -> Option<&'static str> {
     (!(lower.ends_with(".xml") || lower.ends_with(".gz"))).then_some("A file on the server must be an .xml or .gz file.")
 }
 
+/// "sd:<lineup id>" (a Schedules Direct lineup) or "gn:<file in /data/sources>" (Gracenote ids).
+pub fn is_sd_source(src: &str) -> bool {
+    src.starts_with("sd:") || src.starts_with("gn:")
+}
+
 /// Not on the internet: this machine, the local network and other special addresses.
 pub fn is_private(ip: IpAddr) -> bool {
     match ip {
@@ -273,6 +278,12 @@ pub fn remove_old_tmp(dir: &Path, age: Duration) {
 /// the URL, because IPTV source URLs often carry a username and password.
 pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_lan: bool) -> Result<Feed> {
     let lower = src.to_ascii_lowercase();
+    // Schedules Direct lineups and Gracenote-ID files: written as XMLTV now, kept only for this build.
+    if is_sd_source(src) {
+        let feed = Feed::new(tmp_file(data_dir)?);
+        crate::lineup::build_sd_guide(src, data_dir, &feed.path).await?;
+        return feed.ready();
+    }
     if lower.starts_with("http://") || lower.starts_with("https://") {
         if !allow_lan && reqwest::Url::parse(src).is_ok_and(|u| names_private(&u)) {
             bail!(LAN);

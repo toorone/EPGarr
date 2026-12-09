@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.14.2**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.0**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -14,7 +14,7 @@ _This document describes EPGarr **0.14.2**. It is updated with every release; wh
 6. [Dashboard](#6-dashboard)
 7. [TV Guide](#7-tv-guide)
 8. [Activity](#8-activity)
-9. [Guides](#9-guides)
+9. [Guides: XML Guides and Local Lineup](#9-guides-xml-guides-and-local-lineup)
 10. [Settings](#10-settings)
 11. [How a guide is built](#11-how-a-guide-is-built)
 12. [Where the extras come from](#12-where-the-extras-come-from)
@@ -102,7 +102,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.14.2`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.0`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -110,10 +110,10 @@ Image tags: `latest` is the newest release, and every release has its number, e.
 
 1. **Create your account.** The first person to open the pages makes the first account, an admin. Do this right after installing.
 2. **Get started** then shows on the Dashboard with three steps. It stays until there is a guide and the key step is done:
-   1. **Add your first guide**: see [Guides](#9-guides).
+   1. **Add your first guide**: see [Guides](#9-guides-xml-guides-and-local-lineup).
    2. **Keys for artwork and info** (optional): a TMDB key (free) and, if you have one, your own TheSportsDB key. Each field has a button to the site where you get it. **Skip** ends this step; keys can be added later in Settings › Artwork & info.
    3. **Build it and add it to your media server.**
-3. Press **Build now** on the guide's card in Settings › Guides. Follow it on the Activity page.
+3. Press **Build now** on the guide's card in Guides › XML Guides. Follow it on the Activity page.
 
 Without a TMDB key a guide still gets channel logos, TVmaze, TheSportsDB and categories. IMDb star ratings need a match from TMDB (or one you made yourself).
 
@@ -126,7 +126,7 @@ http://<server>:8080/guides/<name>.xml
 http://<server>:8080/guides/<name>.xml.gz
 ```
 
-Copy one from the Dashboard, from the guide's card in Settings › Guides, or with **Copy address** in the TV Guide. The **XML | GZ** switch changes which one is shown.
+Copy one from the Dashboard, from the guide's card in Guides › XML Guides, or with **Copy address** in the TV Guide. The **XML | GZ** switch changes which one is shown.
 
 In Emby, Plex, Jellyfin or another program that reads XMLTV, add an **XMLTV guide source** with that address. The menu names are the server's own. No login is needed for guide files and logos, so the server can fetch them.
 
@@ -139,12 +139,14 @@ Notes:
 
 ## 5. The pages
 
-The menu on the left: **Dashboard**, **TV Guide**, **Activity**, **Settings** (it opens on its first section, Guides). Viewers only have the TV Guide.
+The menu on the left: **Dashboard**, **TV Guide**, **Activity**, **Guides**, **Settings**. Viewers only have the TV Guide.
+
+- **Guides** shows an arrow when you point at it, and a list to its right with its two pages: **XML Guides** and **Local Lineup**. Clicking Guides itself opens XML Guides. On both pages, tabs at the top switch between them (on a phone, where nothing can be pointed at, these tabs are the way).
 
 - The **Activity** entry lights up while something runs.
 - Above your name: the **version** (it links to the changelog) and **Live**. When a newer release is out, the version turns into "v… available".
 - **Live** shows how the page is kept up to date: green = at once over a WebSocket, orange = by asking every few seconds, red = no connection, trying again.
-- Next to your name: log out.
+- Your name opens **Your account**: your password and two-factor sign-in (see [Two-factor sign-in](#two-factor-sign-in)). Next to it: log out.
 
 Pages update by themselves. They wait while you type, have a dialog open or drag something.
 
@@ -152,7 +154,7 @@ Pages update by themselves. They wait while you type, have a dialog open or drag
 
 - **The bar at the top**: guides (and how many are on), channels, programmes, how many programmes have a poster and how many channels a logo. Hover for the exact numbers.
 - **Get started**, until it is done.
-- **Your guides**: name and status, when each was updated and will be next, channels, and its address with **XML | GZ** and **Copy**. **Manage guides** opens Settings › Guides, where guides are built and changed.
+- **Your guides**: name and status, when each was updated and will be next, channels, and its address with **XML | GZ** and **Copy**. **Manage guides** opens Guides › XML Guides, where guides are built and changed.
 - **Last builds**: one line per guide, replaced by each build. Click a line for everything recorded: where logos came from, what was added, TMDB figures, file sizes, warnings and errors.
   - Logos, Posters and Groups are totals for the whole guide that came from EPGarr. A green **+** or orange **−** is the change since the build before.
   - If the last build did not succeed, you see its result, with the numbers of the guide in use.
@@ -246,9 +248,13 @@ PNG, JPEG, WebP or GIF, up to 2 MB, 32 to 4096 pixels a side; SVG is not accepte
 - **Guide build**: **Build all guides now**, or **Cancel** while something runs; and for each guide its status, last update, channels and **Build now**. Cancelling keeps the previous guide files and everything looked up so far.
 - **Log**: the end of EPGarr's log, live, in colour: errors red, warnings orange (also cancelled and slowed-down lookups), finished steps green, starts blue, the heading of each guide's build bold white; the time is grey, the guide's name purple and service names blue.
 
-## 9. Guides
+## 9. Guides: XML Guides and Local Lineup
 
-Settings › **Guides**. Every guide has its own source and settings, and is its own file.
+**Guides** in the menu has two pages: **XML Guides**, your guides, and **Local Lineup**, the channels at a zip code.
+
+### XML Guides
+
+Guides › **XML Guides**. Every guide has its own source and settings, and is its own file.
 
 ### Add or edit a guide
 
@@ -257,7 +263,7 @@ Settings › **Guides**. Every guide has its own source and settings, and is its
 | Field | Meaning |
 |---|---|
 | Name | Up to 60 characters, and unique. The address is made from it: `US Locals!` becomes `guides/us-locals.xml`. |
-| Source address | An http(s) address of an XMLTV file, plain or gzipped, or a file on the server (below). **Test source** downloads it and says how many channels and programmes it has. |
+| Source address | An http(s) address of an XMLTV file, plain or gzipped, or a file on the server (below). **Test source** downloads it and says how many channels and programmes it has. Also `sd:<lineup>` and `gn:<file>`, which **Make a guide** on Local Lineup fills in (see [Guides from Schedules Direct](#guides-from-schedules-direct-and-gracenote-ids)). |
 | Public guides | Free guides from epgshare01, iptv-epg.org and epg.guru. Choose a site, filter, and click one: its address is filled in. Ones you already use are marked. |
 | Days to keep | Leaves out programmes that start later than this many days from now. Empty or 0 keeps everything; at most 60. |
 | Rebuild every (hours) | 0.5 to 168. Empty uses the default in Settings › Schedule. |
@@ -281,9 +287,58 @@ The same source cannot be used by two guides (`http`/`https`, upper and lower ca
 
 A new name means a new address. The form warns you before saving. The old address keeps working until the next build; then the new file is there and the old one is removed. Change the address in your media server.
 
+### Local Lineup
+
+Guides › **Local Lineup** (admins). Enter a US zip code and see the channels you can get there, how each is found in your guides, and an M3U and XMLTV for them.
+
+| Field | Meaning |
+|---|---|
+| Zip code | 5 digits. Its location comes from the Census Bureau's list of zip code areas (downloaded once, kept a year in `data/cache`). A zip code where nobody lives (a P.O. box only) is not in it: use one nearby. |
+| Distance (over the air) | 25, 50 (default), 75 or 100 miles around the zip code. |
+| Provider | **Over the air**, a **Schedules Direct** lineup (with an account, see below), or a **Gracenote-ID file** in `data/sources`. |
+| Add national networks | Adds a built-in list of 76 well-known US cable networks (CNN, ESPN, HGTV…). |
+
+**Find channels** saves these and shows the list; **Refresh** fetches it again (a lineup is otherwise kept in memory for an hour).
+
+**Where the channels come from**
+
+- **Over the air**: licensed full-power, Class A and low-power digital stations within the distance, from the FCC's public TV station data. Each station's network comes from its FCC public file (kept 30 days in `data/cache`). The number is the station's virtual channel with `.1` (e.g. `9.1`), its main subchannel; some low-power stations have no number in the FCC data. Subchannels (`9.2`, `9.3`…) are not listed: the FCC data does not have them.
+- **National networks**: names and ids only; they have no channel number, which depends on your provider.
+- **Schedules Direct**: the exact cable, satellite or antenna lineups of the zip code, with channel numbers and Gracenote station ids. The list shows the lineups in your account and those at the zip code. One that is not in your account shows as a preview (without station ids); **Add to my account** adds it (Schedules Direct allows 4 lineups per account and a few changes a day).
+- **Gracenote-ID file**: a file you put in `data/sources`, either an M3U (`.m3u`, `.m3u8`) with `tvc-guide-stationid` (also `gracenote-id`, or a `tvg-id` that is only digits), `tvg-chno` and the stream address under each channel, or a CSV/TSV (`.csv`, `.tsv`, `.txt`) with a header row naming the columns, such as `Channel,Name,Call Sign,Station ID,URL`.
+
+**Ids.** Each channel gets a call-sign style id: the call sign without the dash, plus `.us`, e.g. `WGN-TV` → `WGNTV.us`. If two channels of a lineup have the same call sign, the second gets its number added.
+
+**In your guides.** Each channel is looked for in the channels of all your guides:
+
+| Status | Means |
+|---|---|
+| Found | The guide channel's id is the same (`WGNTV.us`), or starts with the call sign, or its name is the call sign or the channel's name, or its id holds the channel's Gracenote station id. |
+| Fuzzy match | A guess from the names: the call sign without its ending (`WLS` of `WLS-TV`) is a word in the guide channel's name or id, or the names agree once HD, East, Channel and the like are left out. Check these. |
+| Not found | None of your guides has it. |
+
+The guide and channel it was found in are shown next to it.
+
+**Exports** (head of the list; they have the ticked channels: untick channels and **Save choices**):
+
+- **Export M3U**: `lineup.m3u`, one entry per channel with `tvg-id`, `tvg-chno`, `tvg-name`, a logo (from the matched guide channel if the lineup has none), `tvc-guide-stationid` if known, and `group-title` Local, National, Provider or File. The stream address is made from **Stream address for the M3U** in Settings › Lineups (default `http://hdhomerun.local:5004/auto/v{number}`, for an HDHomeRun). Channels from a Gracenote-ID file keep their own address. Channels without a number are left out when the address needs `{number}`.
+- **Export XMLTV**: `lineup.xml`, the channels with these ids, and the programmes of those found in your guides (fuzzy matches too) from the TV Guide's data, as of the last build.
+
+**Make a guide** (for a Schedules Direct lineup in your account, or a Gracenote-ID file) adds a guide on XML Guides whose source is that lineup; press **Build now** there.
+
+What is saved: the zip code, distance, provider, the national-networks box and the channels you unticked. EPGarr keeps no lineup database of its own: lineups are fetched when the page is shown.
+
+### Guides from Schedules Direct and Gracenote IDs
+
+A guide whose source is `sd:<lineup id>` (e.g. `sd:USA-IL57303-X`) or `gn:<file in data/sources>` is downloaded from Schedules Direct when it is built: the lineup's stations (or the file's Gracenote station ids), their schedules for **Days to download** (Settings › Lineups, 7 by default, 1 to 21) and the programmes' details. They are written as XMLTV into a temporary file in `data/cache`, which the build then reads like any other source and removes. Nothing from Schedules Direct is kept apart from the finished guide.
+
+What it has: title, episode title, description, genres plus Movie, Series or Sports, the date, `dd_progid` and season/episode numbers, New, Live, Premiere and Repeat, HD or 4K, subtitles, and US TV and film ratings. Channel ids are call-sign style (`WGNTV.us`), with the channel number and the station's logo.
+
+A Gracenote-ID guide needs a Schedules Direct account too: Schedules Direct is where the programmes for those ids come from.
+
 ## 10. Settings
 
-Changes are saved with the **Save settings** bar that appears at the bottom. They apply from the next build. Saving also tests the internet connection, the TMDB key and the first guide's source (see Advanced).
+The sections are tabs across the top: Artwork & info, Channel logos, Schedule, Lineups, Users, Backups, Advanced. Changes are saved with the **Save settings** bar that appears at the bottom as soon as something changed ("You have unsaved changes", with **Discard**). They apply from the next build. Saving also tests the internet connection, the TMDB key and the first guide's source (see Advanced).
 
 ### Artwork & info
 
@@ -311,6 +366,16 @@ Titles already looked up are kept per language and rating country; changing eith
 ### Schedule
 
 **Rebuild every (hours)**: 12 by default, 0.5 to 168, for guides without a time of their own.
+
+### Lineups
+
+For [Local Lineup](#local-lineup). Over-the-air stations need nothing here.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Schedules Direct username and password | none | An account at schedulesdirect.org (paid). Only the SHA-1 hash of the password is saved, as Schedules Direct asks; leave the field empty to keep it, or tick **Remove the saved account**. |
+| Days to download | 7 | For guides from Schedules Direct, 1 to 21. |
+| Stream address for the M3U | `http://hdhomerun.local:5004/auto/v{number}` | `{number}` is the channel number; also `{callsign}`, `{id}` (e.g. `WGNTV.us`), `{station}` (Gracenote id) and `{name}`. |
 
 ### Users
 
@@ -416,12 +481,28 @@ Settings › **Users**.
 | Admin | everything |
 | Viewer | see the TV Guide, search it, and copy a guide's address. Nothing can be changed. |
 
-Add users, change passwords, make someone admin or viewer, disable, enable or delete them. You cannot disable, delete or change the role of yourself, and the last active admin stays. A disabled or deleted user is out at once.
+Add users, change passwords, make someone admin or viewer, disable, enable or delete them, and **Reset 2FA** (below). The **2FA** column shows each user's two-factor sign-in: App, Key, App, key, or Off. You cannot disable, delete or change the role of yourself, and the last active admin stays. A disabled or deleted user is out at once.
 
 - Names: 2 to 32 letters, digits, dots, dashes or underscores; upper and lower case do not matter when logging in. Passwords: 8 to 72 characters.
 - Changing a password ends that user's other sessions.
 - A login lasts until 14 days without a visit, also across restarts and updates.
 - After 8 wrong logins from one address (or 40 for one name) within 15 minutes, no more are accepted for a while.
+
+### Two-factor sign-in
+
+Every user (viewers too) can turn it on under **Your account** (click your name at the bottom of the menu). Then the password alone is not enough: a second step follows on its own page. It has to be done within 5 minutes, with at most 5 wrong tries; then you log in again.
+
+**Authenticator app (TOTP).** **Set up an authenticator app** shows a QR code and the key as text, for any app that makes 6-digit codes every 30 seconds (Google or Microsoft Authenticator, 1Password, Bitwarden, Aegis…). Enter a code to turn it on. A code works once; one 30 seconds early or late is accepted. Check the time on the phone if codes are refused.
+
+**Backup codes.** Turning the app on makes 10 backup codes, shown once (**Copy** them). Each works once instead of a code. **New backup codes** (with your password) makes 10 new ones and the old ones stop working. **Turn off** (with your password) turns the app off.
+
+**Security keys and passkeys (WebAuthn).** **Add a security key or passkey**: a USB or NFC key such as a YubiKey, or a passkey of Windows Hello, Touch ID, Android or iCloud Keychain. Give it a name; up to 10 per user; **Remove** takes one away. At login, **Use a security key or passkey** asks for it. Passkeys only work when EPGarr is opened by a **name with https** (behind a reverse proxy) or on `localhost`; browsers refuse them on an IP address or plain http, and the page says so. A key belongs to the name it was added on: opened by another name, add it again.
+
+With both set up, either one will do at login.
+
+**Lost phone or key:** an admin presses **Reset 2FA** for that user in Settings › Users; that user then logs in with the password only and can set it up again. If it is your own and you are the only admin: use a backup code, or stop the container, edit `data/users.json` and remove the `totp`, `backup_codes` and `passkeys` lines of your user, and start it again.
+
+Backups hold the users with their two-factor settings (the authenticator key and the keys' public parts; backup codes as hashes): keep them private.
 
 **Forgotten password, no other admin:** stop the container, delete `data/users.json`, start it again and open the pages at once: the first visitor creates a new account. Guides and settings stay; all other users are gone.
 
@@ -429,7 +510,7 @@ Add users, change passwords, make someone admin or viewer, disable, enable or de
 
 Settings › **Backups**. One is made every calendar day, always, shortly after midnight (or at start-up), and before every restore. **Back up now** makes one yourself.
 
-- **Holds**: settings (with your keys), guides, your channel logos, your matches, users (with password hashes).
+- **Holds**: settings (with your keys, and the Schedules Direct password's hash), guides, your channel logos, your matches, users (with password hashes and two-factor settings).
 - **Does not hold**: the guide files, looked-up titles and the log. They can be made again.
 - **Daily backups to keep**: 5 by default, 1 to 30; the oldest go. Your own and those made before a restore are kept apart from these, the newest 30.
 - They are in `data/backups` as `.json.gz`. **Download** one to keep it elsewhere. Keep them private.
@@ -486,10 +567,10 @@ Without the WebSocket the pages still update, by asking every few seconds.
 | `rules.toml` | The category rules (edit this one) |
 | `guides/` | The guide files and a status file for each guide |
 | `logos/custom/` | Logos you set |
-| `sources/` | Put guide files for EPGarr to read here |
+| `sources/` | Put guide files for EPGarr to read here, and Gracenote-ID files for Local Lineup |
 | `backups/` | Backups |
 | `logs/` | The log |
-| `cache/` | Logo lists, and temporary files during builds |
+| `cache/` | Logo lists, the zip code list, the FCC stations' networks, and temporary files during builds |
 | `check*.json`, `*_status.json`, `*.lock`, others | Test results, progress, and what is running |
 
 The folder is private: it holds your keys and password hashes.
@@ -506,10 +587,11 @@ One log for everything: the Activity page, `docker logs epgarr`, and `data/logs/
 - Only http(s) logo and poster links are passed on or shown.
 - A strict Content-Security-Policy on every page; guide files opened in a browser cannot run anything.
 - Passwords are stored as bcrypt hashes; forms are protected against other sites; the number of wrong logins is limited.
+- Two-factor sign-in per user: an authenticator app with backup codes, or security keys and passkeys. Admins can reset it for a user.
 - To reach EPGarr from the internet, put it behind a reverse proxy with https.
 - **Set a channel logo from URL** lets an admin have the server fetch any address. Make only people you trust admins.
 
-What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's ratings file; tv-logos and iptv-org on GitHub; the public guide sites when you open that tab; GitHub for the newest release. Posters and logos are loaded by your browser from where they are.
+What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's ratings file; tv-logos and iptv-org on GitHub; the public guide sites when you open that tab; GitHub for the newest release; for Local Lineup the Census Bureau (zip code list), the FCC (stations) and, with an account, Schedules Direct (lineups and their guides). Posters and logos are loaded by your browser from where they are.
 
 ## 22. Limits and times at a glance
 
@@ -530,6 +612,9 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 | Log | 12 MB |
 | Login | 14 days without a visit |
 | New version check | hourly, at login, and Check now |
+| Local Lineup | lineup kept in memory 1 hour; FCC networks 30 days; zip code list 1 year |
+| Schedules Direct guides | 1 to 21 days (7) |
+| Two-factor step | 5 minutes, 5 wrong tries; 10 backup codes; up to 10 keys per user |
 
 ## 23. Problems and answers
 
@@ -550,6 +635,11 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 | The container does not start: "PUID and PGID must be numbers" | Give both as numbers. |
 | "the build was ended by the system; was there enough memory?" | The machine ran out of memory. Give it more, or build fewer large guides. |
 | Too many failed attempts | Wait 15 minutes. |
+| Authenticator codes are refused | The phone's clock is off: set it to automatic time. Or use a backup code. |
+| "Security keys and passkeys need …" | Open EPGarr by its name over https (reverse proxy), or on `localhost`. |
+| Local Lineup: "not a zip code with people living in it" | Use a zip code nearby; P.O.-box-only zip codes have no area. |
+| Local Lineup shows few or no stations | Try a larger distance. The FCC lists licensed transmitters only; subchannels are not listed. |
+| "Schedules Direct: … (code …)" | The account's message, e.g. a wrong password or an expired subscription. Check it at schedulesdirect.org. |
 | Scheduler "not running" | Restart the container. |
 | Garbled letters | The source is not UTF-8. |
 

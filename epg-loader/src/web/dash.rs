@@ -66,12 +66,12 @@ fn get_started(app: &Shared, ctx: &super::Ctx, guides: &[db::Guide]) -> String {
         r#"<li><strong>Add your first guide</strong><p class="muted">Give it a name and the address of your XMLTV source (from your IPTV provider or an EPG site), or pick a public guide. Use <em>Test source</em> to check it before saving.</p><a class="button" href="guides?add=1">Add a guide</a></li>"#.to_string()
     } else {
         format!(
-            r#"<li class="done"><strong>Add your first guide</strong><p class="muted">{} added. Add more any time in <a href="guides">Settings › Guides</a>.</p></li>"#,
+            r#"<li class="done"><strong>Add your first guide</strong><p class="muted">{} added. Add more any time in <a href="guides">Guides › XML Guides</a>.</p></li>"#,
             esc(&guides.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", "))
         )
     };
     format!(
-        r#"<div class="card start-card"><h2>{icon}Get started</h2><p class="muted">EPGarr turns your XMLTV source into a guide your media server can use. Three steps:</p><ol class="start-steps">{guide_step}{key_step}<li><strong>Build it and add it to your media server</strong><p class="muted">Press <em>Build now</em> in <a href="guides">Settings › Guides</a>; the first build takes a few minutes. Then copy the guide's address from the Dashboard into Emby, Plex or Jellyfin as an XMLTV guide source. It is rebuilt every {h} hours after that.</p></li></ol></div>"#,
+        r#"<div class="card start-card"><h2>{icon}Get started</h2><p class="muted">EPGarr turns your XMLTV source into a guide your media server can use. Three steps:</p><ol class="start-steps">{guide_step}{key_step}<li><strong>Build it and add it to your media server</strong><p class="muted">Press <em>Build now</em> in <a href="guides">Guides › XML Guides</a>; the first build takes a few minutes. Then copy the guide's address from the Dashboard into Emby, Plex or Jellyfin as an XMLTV guide source. It is rebuilt every {h} hours after that.</p></li></ol></div>"#,
         icon = icon("check"),
         h = super::common::hours_text(default_hours(app)),
     )

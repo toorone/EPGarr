@@ -20,7 +20,7 @@ const MAX_FAILS_USER: usize = 40;
 const MAX_REMEMBERED: usize = 5_000;
 const FAIL_WINDOW: i64 = 900;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct User {
     pub username: String,
     pub hash: String,
@@ -32,6 +32,23 @@ pub struct User {
     pub created: i64,
     #[serde(default)]
     pub last_login: i64,
+    /// Two-factor sign-in (see mfa.rs): the authenticator app's secret (base32), the last
+    /// step a code was used for (each code works once), backup codes (hashed), and keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub totp_step: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backup_codes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passkeys: Vec<super::mfa::Passkey>,
+    /// The user's WebAuthn id (random, base64url), made with the first key.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user_handle: String,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 /// A hash nobody knows the password of.
@@ -131,7 +148,7 @@ fn blocked(data_dir: &Path, ip: &str, user: &str) -> bool {
     a.get(&i).map_or(0, Vec::len) >= MAX_FAILS_IP || a.get(&u).map_or(0, Vec::len) >= MAX_FAILS_USER
 }
 
-fn note_failure(data_dir: &Path, ip: &str, user: &str) {
+pub fn note_failure(data_dir: &Path, ip: &str, user: &str) {
     let mut a = attempts(data_dir);
     for k in keys(ip, user) {
         if a.len() < MAX_REMEMBERED || a.contains_key(&k) {
@@ -141,7 +158,7 @@ fn note_failure(data_dir: &Path, ip: &str, user: &str) {
     let _ = std::fs::write(attempts_path(data_dir), serde_json::to_vec(&a).unwrap_or_default());
 }
 
-fn note_success(data_dir: &Path, user: &str) {
+pub fn note_success(data_dir: &Path, user: &str) {
     let mut a = attempts(data_dir);
     a.remove(&format!("user:{}", user.to_lowercase()));
     let _ = std::fs::write(attempts_path(data_dir), serde_json::to_vec(&a).unwrap_or_default());
@@ -154,7 +171,7 @@ fn note_success(data_dir: &Path, user: &str) {
 
 /// The client's address. A reverse proxy (an address in the local network) adds the
 /// visitor's as the last X-Forwarded-For entry; earlier entries can be made up.
-fn client_ip(headers: &HeaderMap, peer: IpAddr) -> String {
+pub fn client_ip(headers: &HeaderMap, peer: IpAddr) -> String {
     let local = match peer {
         IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local(),
         IpAddr::V6(a) => match a.to_ipv4_mapped() {
@@ -174,7 +191,7 @@ fn client_ip(headers: &HeaderMap, peer: IpAddr) -> String {
 // ---------------------------------------------------------------- pages
 
 /// The pages a login may return to.
-const PAGES: [&str; 5] = ["./", "guides", "tv", "activity", "settings"];
+const PAGES: [&str; 7] = ["./", "guides", "lineup", "tv", "activity", "settings", "account"];
 
 /// A local page to return to after login ("tv", "./#history"), or "".
 pub fn safe_next(next: &str) -> String {
@@ -253,7 +270,7 @@ pub async fn login_post(State(app): State<Shared>, ConnectInfo(peer): ConnectInf
         }
         let now = timeutil::now_unix();
         let u = match hash_password(&f.new_password) {
-            Ok(hash) => User { username: name.to_string(), hash, role: "admin".into(), disabled: false, created: now, last_login: now },
+            Ok(hash) => User { username: name.to_string(), hash, role: "admin".into(), created: now, last_login: now, ..Default::default() },
             Err(e) => {
                 app.flash(&ctx, "error", format!("Could not create the account: {e}"));
                 return redirect(&ctx, &back);
@@ -278,11 +295,12 @@ pub async fn login_post(State(app): State<Shared>, ConnectInfo(peer): ConnectInf
     let right = tokio::task::spawn_blocking(move || verify(&pw, &hash)).await.unwrap_or(false);
     match user {
         Some(u) if !u.disabled && right => {
-            let ctx = app.login(&ctx, &u);
-            note_success(&app.data_dir, &u.username);
-            // Show a new version soon after logging in.
-            let a = app.clone();
-            tokio::spawn(async move { super::check_latest(&a, 60).await });
+            // With two-factor sign-in, the password only opens the second step.
+            if super::mfa::enabled(&u) {
+                app.begin_pending(&ctx, &u);
+                return redirect(&ctx, &format!("login-2fa{}", if next.is_empty() { String::new() } else { format!("?next={}", super::tv::url_encode(&next)) }));
+            }
+            let ctx = app.finish_login(&ctx, &u);
             return redirect(&ctx, &back);
         }
         _ => {

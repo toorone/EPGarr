@@ -16,6 +16,8 @@ pub mod jobs;
 pub mod live;
 pub mod logfile;
 pub mod logo;
+pub mod mfa;
+pub mod lineup;
 pub mod presets;
 pub mod settings;
 pub mod identify;
@@ -54,6 +56,23 @@ pub struct Session {
     #[serde(skip)]
     pub old: HashMap<String, String>,
     pub seen: i64,
+    /// Password right, second step still to do (see mfa.rs): who, since when, wrong tries.
+    #[serde(skip)]
+    pub pending: Option<(String, String, i64, u32)>,
+    /// A WebAuthn challenge: (what for, bytes, when).
+    #[serde(skip)]
+    pub challenge: Option<(String, Vec<u8>, i64)>,
+    /// An authenticator app being set up (its secret), and backup codes to show once.
+    #[serde(skip)]
+    pub totp_setup: Option<String>,
+    #[serde(skip)]
+    pub shown_codes: Vec<String>,
+}
+
+impl Session {
+    fn anonymous(csrf: String, now: i64) -> Session {
+        Session { user: None, fp: String::new(), csrf, flashes: Vec::new(), old: HashMap::new(), seen: now, pending: None, challenge: None, totp_setup: None, shown_codes: Vec::new() }
+    }
 }
 
 const SESSIONS_FILE: &str = "sessions.json";
@@ -116,7 +135,7 @@ impl App {
             Some(c) if sessions.contains_key(&c) => (c, false),
             _ => {
                 let id = random_token();
-                sessions.insert(id.clone(), Session { user: None, fp: String::new(), csrf: random_token(), flashes: Vec::new(), old: HashMap::new(), seen: now });
+                sessions.insert(id.clone(), Session::anonymous(random_token(), now));
                 (id, true)
             }
         };
@@ -163,14 +182,7 @@ impl App {
             let flashes = sessions.remove(&ctx.sid).map(|s| s.flashes).unwrap_or_default();
             sessions.insert(
                 sid.clone(),
-                Session {
-                    user: Some(user.username.clone()),
-                    fp: auth::fingerprint(&user.hash),
-                    csrf: csrf.clone(),
-                    flashes,
-                    old: HashMap::new(),
-                    seen: timeutil::now_unix(),
-                },
+                Session { user: Some(user.username.clone()), fp: auth::fingerprint(&user.hash), flashes, ..Session::anonymous(csrf.clone(), timeutil::now_unix()) },
             );
         }
         self.save_sessions();
@@ -183,6 +195,76 @@ impl App {
             csrf,
             flashes: Vec::new(),
         }
+    }
+
+    /// A full login: the session, the last-login time, and a look for a new version.
+    pub fn finish_login(self: &Arc<Self>, ctx: &Ctx, user: &auth::User) -> Ctx {
+        let ctx = self.login(ctx, user);
+        auth::note_success(&self.data_dir, &user.username);
+        let a = self.clone();
+        tokio::spawn(async move { check_latest(&a, 60).await });
+        ctx
+    }
+
+    fn with_session<T>(&self, ctx: &Ctx, f: impl FnOnce(&mut Session) -> T) -> Option<T> {
+        self.sessions.lock().unwrap().get_mut(&ctx.sid).map(f)
+    }
+
+    /// The password was right; the second step comes next.
+    pub fn begin_pending(&self, ctx: &Ctx, user: &auth::User) {
+        self.with_session(ctx, |s| s.pending = Some((user.username.clone(), auth::fingerprint(&user.hash), timeutil::now_unix(), 0)));
+    }
+
+    /// The user waiting for the second step, while it is not too late and nothing changed.
+    pub fn pending_user(&self, ctx: &Ctx) -> Option<auth::User> {
+        let (name, fp, since, _) = self.with_session(ctx, |s| s.pending.clone()).flatten()?;
+        if timeutil::now_unix() - since > mfa::PENDING_SECS {
+            self.end_pending(ctx);
+            return None;
+        }
+        auth::find_user(&self.data_dir, &name).filter(|u| !u.disabled && auth::fingerprint(&u.hash) == fp && mfa::enabled(u))
+    }
+
+    /// Count a wrong second step; returns the wrong tries so far.
+    pub fn pending_failed(&self, ctx: &Ctx) -> u32 {
+        self.with_session(ctx, |s| s.pending.as_mut().map_or(0, |p| {
+            p.3 += 1;
+            p.3
+        }))
+        .unwrap_or(0)
+    }
+
+    pub fn end_pending(&self, ctx: &Ctx) {
+        self.with_session(ctx, |s| {
+            s.pending = None;
+            s.challenge = None;
+        });
+    }
+
+    pub fn set_challenge(&self, ctx: &Ctx, kind: &str, bytes: Vec<u8>) {
+        self.with_session(ctx, |s| s.challenge = Some((kind.to_string(), bytes, timeutil::now_unix())));
+    }
+
+    /// The challenge for `kind`, once, while it is fresh.
+    pub fn take_challenge(&self, ctx: &Ctx, kind: &str, now: i64) -> Option<Vec<u8>> {
+        let (k, b, at) = self.with_session(ctx, |s| s.challenge.take()).flatten()?;
+        (k == kind && now - at <= 300).then_some(b)
+    }
+
+    pub fn set_totp_setup(&self, ctx: &Ctx, secret: Option<String>) {
+        self.with_session(ctx, |s| s.totp_setup = secret);
+    }
+
+    pub fn totp_setup(&self, ctx: &Ctx) -> Option<String> {
+        self.with_session(ctx, |s| s.totp_setup.clone()).flatten()
+    }
+
+    pub fn set_shown_codes(&self, ctx: &Ctx, codes: Vec<String>) {
+        self.with_session(ctx, |s| s.shown_codes = codes);
+    }
+
+    pub fn take_shown_codes(&self, ctx: &Ctx) -> Vec<String> {
+        self.with_session(ctx, |s| std::mem::take(&mut s.shown_codes)).unwrap_or_default()
     }
 
     pub fn set_old(&self, ctx: &Ctx, old: HashMap<String, String>) {
@@ -221,16 +303,7 @@ impl App {
 /// 32 random bytes as hex, from the kernel.
 pub fn random_token() -> String {
     let mut b = [0u8; 32];
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        use std::io::Read;
-        let _ = f.read_exact(&mut b);
-    } else {
-        // Not on Linux (tests on another OS): still unpredictable enough for a dev run.
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        for (i, x) in b.iter_mut().enumerate() {
-            *x = ((t >> (i % 16 * 8)) as u8) ^ (i as u8).wrapping_mul(131);
-        }
-    }
+    getrandom::getrandom(&mut b).expect("the operating system has no random numbers");
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
@@ -536,6 +609,12 @@ pub fn router(app: Shared) -> Router {
         .route("/", get(dash::page_get))
         .route("/login", post(auth::login_post))
         .route("/logout", post(auth::logout_post))
+        .route("/login-2fa", get(mfa::second_step_get).post(mfa::second_step_post))
+        .route("/account", get(mfa::account_get).post(mfa::account_post))
+        .route("/lineup", get(lineup::page_get).post(lineup::page_post))
+        .route("/lineup/export.m3u", get(lineup::export_m3u))
+        .route("/lineup/export.xml", get(lineup::export_xml))
+        .route("/api/passkey", post(mfa::passkey_api))
         .route("/guides", get(guides::page_get).post(guides::page_post))
         .route("/activity", get(activity::page_get).post(activity::page_post))
         .route("/settings", get(settings::page_get).post(settings::page_post).layer(axum::extract::DefaultBodyLimit::max(64 << 20)))

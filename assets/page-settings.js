@@ -8,6 +8,9 @@
         panels.forEach(function (p) { var on = p.id === name; p.hidden = !on; found = found || on; });
         if (!found) { return show('artwork'); }
         tabs.forEach(function (t) { t.classList.toggle('active', t.dataset.tab === name); t.setAttribute('aria-current', t.dataset.tab === name ? 'page' : 'false'); });
+        // On a narrow screen the tabs scroll sideways: keep the chosen one in view.
+        var nav = form.querySelector('.set-tabs'), cur = form.querySelector('.set-tabs a.active');
+        if (nav && cur && nav.scrollWidth > nav.clientWidth) { nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2; }
         try { localStorage.setItem('epg-settings-tab', name); } catch (e) {}
       }
       tabs.forEach(function (t) {

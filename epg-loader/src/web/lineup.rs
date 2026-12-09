@@ -1,0 +1,561 @@
+//! The Local Lineup page (under Guides): the channels at a zip code, how each is found
+//! in your guides, and an M3U and XMLTV for them. See crate::lineup for the sources.
+//!
+//! Only the choices are saved (zip code, distance, provider, the channels left out).
+//! Lineups are fetched when the page is shown and kept in memory for an hour.
+
+use axum::extract::{Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue};
+use axum::response::{IntoResponse, Response};
+use rusqlite::params;
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+
+use super::common::settings;
+use super::html::{csrf_field, esc, icon, page};
+use super::{auth, html_page, read_post, redirect, with_cookie, Ctx, Shared};
+use crate::lineup::{self, Chan, Kind, Match, SdLineup, Status};
+use crate::timeutil;
+
+const KEEP_SECS: i64 = 3600;
+
+/// Lineups shown lately (in memory only): key → (when, channels, notes).
+type Cached = (i64, Vec<Chan>, Vec<String>);
+static CACHE: Mutex<Option<HashMap<String, Cached>>> = Mutex::new(None);
+/// Schedules Direct lineups by zip code and account (in memory only): key → (when, account lineups, lineups at the zip code).
+static SD_LISTS: Mutex<Option<HashMap<String, (i64, Vec<SdLineup>, Vec<SdLineup>)>>> = Mutex::new(None);
+
+fn forget() {
+    *CACHE.lock().unwrap() = None;
+    *SD_LISTS.lock().unwrap() = None;
+}
+
+/// What is saved: zip, km, provider, national networks, channels left out.
+struct Choice {
+    zip: String,
+    km: u32,
+    provider: String,
+    national: bool,
+    skip: HashSet<String>,
+}
+
+fn choice(s: &HashMap<String, String>) -> Choice {
+    Choice {
+        zip: s.get("lineup_zip").cloned().unwrap_or_default(),
+        km: s.get("lineup_radius").and_then(|v| v.parse().ok()).unwrap_or(lineup::DEFAULT_RADIUS_KM),
+        provider: s.get("lineup_provider").cloned().filter(|p| !p.is_empty()).unwrap_or_else(|| "ota".into()),
+        national: s.get("lineup_national").is_none_or(|v| v == "1"),
+        skip: s.get("lineup_skip").and_then(|v| serde_json::from_str::<Vec<String>>(v).ok()).unwrap_or_default().into_iter().collect(),
+    }
+}
+
+fn sd_account(s: &HashMap<String, String>) -> Option<(String, String)> {
+    let u = s.get("sd_username").cloned().unwrap_or_default();
+    let p = s.get("sd_password").cloned().unwrap_or_default();
+    (!u.is_empty() && !p.is_empty()).then_some((u, p))
+}
+
+/// The Schedules Direct lineups: those in the account, and those at the zip code.
+async fn sd_lists(s: &HashMap<String, String>, zip: &str) -> Result<(Vec<SdLineup>, Vec<SdLineup>), String> {
+    let Some((u, p)) = sd_account(s) else { return Ok((Vec::new(), Vec::new())) };
+    let key = format!("{u}:{zip}");
+    let now = timeutil::now_unix();
+    if let Some((at, a, z)) = SD_LISTS.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()) {
+        if now - at < KEEP_SECS {
+            return Ok((a, z));
+        }
+    }
+    let client = lineup::http_client().map_err(|e| e.to_string())?;
+    let sd = lineup::Sd::login(&client, &u, &p).await.map_err(|e| format!("{e:#}"))?;
+    let account = sd.account_lineups().await.map_err(|e| format!("{e:#}"))?;
+    let at_zip = if zip.is_empty() { Vec::new() } else { sd.headends(zip).await.map_err(|e| format!("{e:#}"))? };
+    SD_LISTS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, (now, account.clone(), at_zip.clone()));
+    Ok((account, at_zip))
+}
+
+/// The channels for the saved choice, and notes about what could not be had.
+async fn channels(app: &Shared, s: &HashMap<String, String>, c: &Choice) -> (Vec<Chan>, Vec<String>) {
+    let key = format!("{}|{}|{}|{}", c.zip, c.km, c.provider, c.national);
+    let now = timeutil::now_unix();
+    if let Some((at, ch, notes)) = CACHE.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()) {
+        if now - at < KEEP_SECS {
+            return (ch, notes);
+        }
+    }
+    let mut out: Vec<Chan> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    let client = match lineup::http_client() {
+        Ok(c) => c,
+        Err(e) => return (out, vec![e.to_string()]),
+    };
+    if c.provider == "ota" {
+        if c.zip.is_empty() {
+            return (out, notes);
+        }
+        match lineup::zip_location(&client, &app.data_dir, &c.zip).await {
+            Ok((lat, lon)) => match lineup::ota(&client, &app.data_dir, lat, lon, c.km).await {
+                Ok(v) => out.extend(v),
+                Err(e) => notes.push(format!("Over the air: {e:#}")),
+            },
+            Err(e) => notes.push(format!("{e:#}")),
+        }
+    } else if let Some(id) = c.provider.strip_prefix("sd:") {
+        match sd_account(s) {
+            None => notes.push("Schedules Direct is not set up: add the account in Settings › Lineups.".into()),
+            Some((u, p)) => match lineup::Sd::login(&client, &u, &p).await {
+                Err(e) => notes.push(format!("{e:#}")),
+                Ok(sd) => {
+                    let in_account = sd_lists(s, &c.zip).await.map(|(a, _)| a.iter().any(|l| l.id == id)).unwrap_or(false);
+                    let r = if in_account { sd.lineup(id).await } else { sd.preview(id).await };
+                    match r {
+                        Ok(v) => out.extend(v),
+                        Err(e) => notes.push(format!("{e:#}")),
+                    }
+                }
+            },
+        }
+    } else if let Some(name) = c.provider.strip_prefix("gn:") {
+        match lineup::id_file_path(&app.data_dir, name).and_then(|p| std::fs::read_to_string(p).ok()) {
+            Some(t) => {
+                let v = lineup::parse_id_file(&t);
+                if v.is_empty() {
+                    notes.push(format!("No channels were found in {name}. It should be an M3U with tvc-guide-stationid, or a CSV with a header row."));
+                }
+                out.extend(v);
+            }
+            None => notes.push(format!("{name} is no longer in /data/sources.")),
+        }
+    }
+    if c.national {
+        let have: HashSet<String> = out.iter().map(|c| c.tvg_id.clone()).collect();
+        out.extend(lineup::national().into_iter().filter(|n| !have.contains(&n.tvg_id)));
+    }
+    // A tvg-id once per lineup: a second channel with the same call sign gets its number added.
+    let mut seen: HashSet<String> = HashSet::new();
+    for ch in &mut out {
+        if ch.tvg_id.is_empty() {
+            ch.tvg_id = lineup::tvg_id(&ch.name);
+        }
+        if !seen.insert(ch.tvg_id.clone()) && !ch.number.is_empty() {
+            ch.tvg_id = format!("{}{}.us", ch.tvg_id.trim_end_matches(".us"), ch.number.replace('.', "-"));
+            seen.insert(ch.tvg_id.clone());
+        }
+    }
+    if notes.is_empty() {
+        CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, (now, out.clone(), notes.clone()));
+    }
+    (out, notes)
+}
+
+fn guide_channels(app: &Shared) -> Vec<lineup::GuideChan> {
+    let Ok(conn) = app.db() else { return Vec::new() };
+    let Ok(mut st) = conn.prepare(
+        "SELECT gc.guide_id, g.name, gc.pos, gc.channel_id, gc.name FROM guide_channels gc JOIN guides g ON g.id = gc.guide_id ORDER BY g.sort_order, g.id, gc.pos",
+    ) else {
+        return Vec::new();
+    };
+    st.query_map([], |r| Ok(lineup::GuideChan { guide_id: r.get(0)?, guide: r.get(1)?, pos: r.get(2)?, id: r.get(3)?, name: r.get(4)? }))
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+}
+
+fn provider_options(c: &Choice, files: &[String], account: &[SdLineup], at_zip: &[SdLineup]) -> String {
+    let opt = |v: &str, label: &str| format!(r#"<option value="{}"{}>{}</option>"#, esc(v), if c.provider == v { " selected" } else { "" }, esc(label));
+    let mut o = opt("ota", "Over the air (FCC stations near the zip code)");
+    let mut sd = String::new();
+    let mut seen = HashSet::new();
+    for l in account.iter().chain(at_zip) {
+        if seen.insert(l.id.clone()) {
+            let mark = if account.iter().any(|a| a.id == l.id) { " · in your account" } else { "" };
+            sd.push_str(&opt(&format!("sd:{}", l.id), &format!("{} ({}{}{})", l.name, l.transport, if l.location.is_empty() { String::new() } else { format!(", {}", l.location) }, mark)));
+        }
+    }
+    if let Some(id) = c.provider.strip_prefix("sd:").filter(|id| !seen.contains(*id)) {
+        sd.push_str(&opt(&c.provider, id));
+    }
+    if !sd.is_empty() {
+        o.push_str(&format!(r#"<optgroup label="Schedules Direct">{sd}</optgroup>"#));
+    }
+    if !files.is_empty() {
+        let f: String = files.iter().map(|n| opt(&format!("gn:{n}"), n)).collect();
+        o.push_str(&format!(r#"<optgroup label="Gracenote-ID file in /data/sources">{f}</optgroup>"#));
+    }
+    o
+}
+
+pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    let ctx = app.ctx(&headers);
+    if ctx.user.is_none() {
+        return auth::login_page(&app, &ctx, "lineup");
+    }
+    if !ctx.admin {
+        return super::viewer_home(&ctx);
+    }
+    let s = settings(&app);
+    let c = choice(&s);
+    let csrf = csrf_field(&ctx);
+    let files = lineup::id_files(&app.data_dir);
+    let (account, at_zip, sd_err) = match sd_lists(&s, &c.zip).await {
+        Ok((a, z)) => (a, z, None),
+        Err(e) => (Vec::new(), Vec::new(), Some(e)),
+    };
+    let (chans, mut notes) = channels(&app, &s, &c).await;
+    if let Some(e) = sd_err.filter(|e| !notes.contains(e)) {
+        notes.push(e);
+    }
+    let guides = guide_channels(&app);
+    let matches: Vec<Option<Match>> = chans.iter().map(|ch| lineup::match_channel(ch, &guides)).collect();
+    let count = |st: Status| matches.iter().filter(|m| m.as_ref().map(|m| m.status) == Some(st)).count();
+    let (found, fuzzy) = (count(Status::Found), count(Status::Fuzzy));
+    let missing = chans.len() - found - fuzzy;
+
+    let rows: String = chans
+        .iter()
+        .zip(&matches)
+        .map(|(ch, m)| {
+            let status = match m {
+                Some(m) if m.status == Status::Found => format!(r#"<span class="pill pill-ok">Found</span> <span class="muted">{} · {}</span>"#, esc(&m.guide), esc(&m.channel_name)),
+                Some(m) => format!(r#"<span class="pill pill-warn" title="A guess from the names: check it">Fuzzy match</span> <span class="muted">{} · {}</span>"#, esc(&m.guide), esc(&m.channel_name)),
+                None => r#"<span class="pill pill-off">Not found</span>"#.to_string(),
+            };
+            let detail = [ch.network.as_str(), ch.city.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+            format!(
+                r#"<tr><td><input type="checkbox" name="keep" value="{id}" aria-label="Include {name}"{chk}></td><td class="num">{num}</td><td><strong>{name}</strong>{call}</td><td><code>{id}</code></td><td class="muted">{detail}</td><td>{kind}</td><td>{status}</td></tr>"#,
+                id = esc(&ch.tvg_id),
+                chk = if c.skip.contains(&ch.tvg_id) { "" } else { " checked" },
+                num = esc(&ch.number),
+                name = esc(&ch.name),
+                call = if !ch.callsign.is_empty() && ch.callsign != ch.name { format!(r#" <span class="muted">{}</span>"#, esc(&ch.callsign)) } else { String::new() },
+                detail = esc(&detail),
+                kind = esc(ch.kind.map_or("", Kind::label)),
+            )
+        })
+        .collect();
+
+    let note_html: String = notes.iter().map(|n| format!(r#"<div class="flash warn" role="status">{}</div>"#, esc(n))).collect();
+    let sd_id = c.provider.strip_prefix("sd:");
+    let in_account = sd_id.is_some_and(|id| account.iter().any(|l| l.id == id));
+    let extra = if let Some(id) = sd_id.filter(|_| !in_account && sd_account(&s).is_some()) {
+        format!(
+            r#"<div class="flash warn" role="status">This is a preview of the lineup: to build a guide from it, add it to your Schedules Direct account (an account holds up to 4 lineups).<form method="post" class="inline">{csrf}<input type="hidden" name="action" value="sd_add"><input type="hidden" name="lineup" value="{}"><button class="secondary">Add to my account</button></form></div>"#,
+            esc(id)
+        )
+    } else {
+        String::new()
+    };
+    let can_build = in_account || c.provider.starts_with("gn:");
+    let build_btn = if can_build {
+        format!(r#"<button form="ln-guide" class="secondary" title="Download its guide from Schedules Direct when it is built">Make a guide</button>"#)
+    } else {
+        String::new()
+    };
+    let results = if c.zip.is_empty() && c.provider == "ota" {
+        r#"<div class="card"><p class="muted mt0">Enter your zip code above to see the channels there.</p></div>"#.to_string()
+    } else if chans.is_empty() {
+        r#"<div class="card"><p class="muted mt0">No channels.</p></div>"#.to_string()
+    } else {
+        format!(
+            r#"<div class="card"><div class="hero-head"><h2>{tv}Channels <span class="muted">{n}</span></h2><div class="head-actions"><a class="button secondary" href="lineup/export.m3u" download>Export M3U</a><a class="button secondary" href="lineup/export.xml" download>Export XMLTV</a>{build_btn}</div></div>
+<p class="ln-sum"><span class="pill pill-ok">{found} found in your guides</span> <span class="pill pill-warn">{fuzzy} fuzzy</span> <span class="pill pill-off">{missing} not found</span></p>
+<p class="hint">The exports have the ticked channels; the XMLTV has the programmes of those found in your guides (fuzzy ones too), with these ids. Channels without a number (some low-power stations and the national networks) are left out of the M3U when the stream address needs {{number}}.</p>
+<form method="post" id="ln-form">{csrf}<input type="hidden" name="action" value="keep"><div class="table-scroll"><table class="compact ln-table"><thead><tr><th><input type="checkbox" id="ln-all" aria-label="All channels" title="All"></th><th class="num">No.</th><th>Channel</th><th>tvg-id</th><th>Network</th><th>Type</th><th>In your guides</th></tr></thead><tbody>{rows}</tbody></table></div><div class="form-actions"><button>Save choices</button></div></form>
+<form method="post" id="ln-guide">{csrf}<input type="hidden" name="action" value="make_guide"></form></div>"#,
+            tv = icon("tv"),
+            n = chans.len(),
+        )
+    };
+    let body = format!(
+        r#"{tabs}<div class="card"><div class="hero-head"><h2>{pin}Local Lineup</h2><div class="head-actions"><form method="post" class="inline">{csrf}<input type="hidden" name="action" value="refresh"><button class="ghost" title="Fetch the lineup again">Refresh</button></form></div></div>
+<p class="hint mt0">The channels at a US zip code: over-the-air stations from the FCC's public data, well-known national networks, or an exact lineup from Schedules Direct or a Gracenote-ID file (Settings › Lineups).</p>
+<form method="post" id="ln-find">{csrf}<input type="hidden" name="action" value="find"><div class="row"><div><label for="ln-zip">Zip code</label><input type="text" id="ln-zip" name="zip" value="{zip}" inputmode="numeric" pattern="[0-9]{{5}}" maxlength="5" class="short" required></div>
+<div><label for="ln-km">Distance (over the air)</label><select id="ln-km" name="km">{kms}</select></div>
+<div><label for="ln-prov">Provider</label><select id="ln-prov" name="provider">{providers}</select></div></div>
+<label class="check"><input type="checkbox" name="national" value="1"{nat}> Add national networks (CNN, ESPN, HGTV…)</label>
+<div class="form-actions"><button>Find channels</button></div></form></div>
+{note_html}{extra}{results}<script src="assets/page-lineup.js?v={v}"></script>"#,
+        tabs = super::guides::guides_tabs("lineup"),
+        pin = icon("pin"),
+        zip = esc(&c.zip),
+        kms = [(40, "25 miles"), (80, "50 miles"), (120, "75 miles"), (160, "100 miles")]
+            .iter()
+            .map(|(k, l)| format!(r#"<option value="{k}"{}>{l}</option>"#, if c.km == *k { " selected" } else { "" }))
+            .collect::<String>(),
+        providers = provider_options(&c, &files, &account, &at_zip),
+        nat = if c.national { " checked" } else { "" },
+        v = env!("CARGO_PKG_VERSION"),
+    );
+    html_page(&ctx, page(&ctx, "lineup", "Local Lineup", "", &body))
+}
+
+fn save(app: &Shared, kv: &[(&str, String)]) -> anyhow::Result<()> {
+    let conn = app.db()?;
+    for (k, v) in kv {
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![k, v])?;
+    }
+    Ok(())
+}
+
+pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Request) -> Response {
+    let ctx = app.ctx(&headers);
+    if ctx.user.is_none() {
+        return auth::login_page(&app, &ctx, "lineup");
+    }
+    if !ctx.admin {
+        return super::viewer_home(&ctx);
+    }
+    let (f, _) = read_post(req, 0).await;
+    if f.get("csrf") != ctx.csrf {
+        app.flash(&ctx, "error", "The form expired. Please try again.");
+        return redirect(&ctx, "lineup");
+    }
+    let s = settings(&app);
+    match f.get("action").as_str() {
+        "find" => {
+            let zip = f.get("zip").trim().to_string();
+            if zip.len() != 5 || !zip.bytes().all(|b| b.is_ascii_digit()) {
+                app.flash(&ctx, "error", "Enter a 5-digit US zip code.");
+                return redirect(&ctx, "lineup");
+            }
+            let km = f.get("km").parse::<u32>().ok().filter(|k| (10..=200).contains(k)).unwrap_or(lineup::DEFAULT_RADIUS_KM);
+            let p = f.get("provider");
+            let p = if p == "ota" || p.starts_with("sd:") && p.len() < 70 || p.starts_with("gn:") && lineup::id_file_path(&app.data_dir, &p[3..]).is_some() { p } else { "ota".into() };
+            let kv = [("lineup_zip", zip), ("lineup_radius", km.to_string()), ("lineup_provider", p), ("lineup_national", if f.has("national") { "1" } else { "0" }.into())];
+            if let Err(e) = save(&app, &kv) {
+                app.flash(&ctx, "error", format!("Could not save: {e}"));
+            }
+        }
+        "keep" => {
+            let c = choice(&s);
+            let (chans, _) = channels(&app, &s, &c).await;
+            let keep: HashSet<String> = f.all("keep").into_iter().collect();
+            // Channels of other lineups keep their choice.
+            let mut skip: Vec<String> = c.skip.into_iter().filter(|id| !chans.iter().any(|ch| &ch.tvg_id == id)).collect();
+            skip.extend(chans.iter().filter(|ch| !keep.contains(&ch.tvg_id)).map(|ch| ch.tvg_id.clone()));
+            skip.sort();
+            skip.truncate(1000);
+            match save(&app, &[("lineup_skip", serde_json::to_string(&skip).unwrap_or_default())]) {
+                Ok(()) => app.flash(&ctx, "ok", format!("Saved: {} of {} channels are in the exports.", keep.len(), chans.len())),
+                Err(e) => app.flash(&ctx, "error", format!("Could not save: {e}")),
+            }
+        }
+        "refresh" => forget(),
+        "sd_add" => {
+            let id = f.get("lineup");
+            match sd_account(&s) {
+                None => app.flash(&ctx, "error", "Add your Schedules Direct account in Settings › Lineups first."),
+                Some((u, p)) => {
+                    let r = async {
+                        let client = lineup::http_client()?;
+                        lineup::Sd::login(&client, &u, &p).await?.add_lineup(&id).await
+                    }
+                    .await;
+                    match r {
+                        Ok(left) => app.flash(&ctx, "ok", format!("{id} added to your Schedules Direct account ({left}).")),
+                        Err(e) => app.flash(&ctx, "error", format!("{e:#}")),
+                    }
+                    forget();
+                }
+            }
+        }
+        "make_guide" => {
+            let c = choice(&s);
+            let (name, src) = if let Some(id) = c.provider.strip_prefix("sd:") {
+                let label = sd_lists(&s, &c.zip).await.ok().and_then(|(a, _)| a.into_iter().find(|l| l.id == id).map(|l| l.name)).unwrap_or_else(|| id.to_string());
+                (label, c.provider.clone())
+            } else if let Some(n) = c.provider.strip_prefix("gn:") {
+                (n.rsplit_once('.').map_or(n, |(a, _)| a).to_string(), c.provider.clone())
+            } else {
+                app.flash(&ctx, "error", "Guides are made from a Schedules Direct lineup or a Gracenote-ID file.");
+                return redirect(&ctx, "lineup");
+            };
+            let r = (|| -> anyhow::Result<String> {
+                let conn = app.db()?;
+                let guides = crate::db::guides(&conn)?;
+                if let Some(g) = guides.iter().find(|g| g.source_url == src) {
+                    anyhow::bail!("The guide \"{}\" already uses this lineup.", g.name);
+                }
+                let mut name: String = name.chars().filter(|c| !c.is_control()).take(50).collect();
+                if guides.iter().any(|g| g.name.eq_ignore_ascii_case(&name)) {
+                    name = format!("{name} ({})", src.len() % 97);
+                }
+                let slug = super::guides::unique_slug(&guides, &name, 0);
+                let order: i64 = conn.query_row("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM guides", [], |r| r.get(0)).unwrap_or(1);
+                conn.execute(
+                    "INSERT INTO guides (name, slug, source_url, days, refresh_hours, logo_country, enabled, created_at, sort_order) VALUES (?1, ?2, ?3, NULL, NULL, 'us', 1, ?4, ?5)",
+                    params![name, slug, src, timeutil::now_unix(), order],
+                )?;
+                Ok(name)
+            })();
+            match r {
+                Ok(n) => {
+                    app.flash(&ctx, "ok", format!("Guide \"{n}\" added. Press Build now on XML Guides to download it."));
+                    return redirect(&ctx, "guides");
+                }
+                Err(e) => app.flash(&ctx, "error", format!("{e:#}")),
+            }
+        }
+        _ => {}
+    }
+    redirect(&ctx, "lineup")
+}
+
+/// The ticked channels, with what each is in the guides.
+async fn chosen(app: &Shared) -> Vec<(Chan, Option<Match>)> {
+    let s = settings(app);
+    let c = choice(&s);
+    let (chans, _) = channels(app, &s, &c).await;
+    let guides = guide_channels(app);
+    chans
+        .into_iter()
+        .filter(|ch| !c.skip.contains(&ch.tvg_id))
+        .map(|ch| {
+            let m = lineup::match_channel(&ch, &guides);
+            (ch, m)
+        })
+        .collect()
+}
+
+fn attachment(ctx: &Ctx, body: String, kind: &'static str, name: &str) -> Response {
+    let mut r = body.into_response();
+    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    with_cookie(ctx, r)
+}
+
+pub async fn export_m3u(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    let ctx = app.ctx(&headers);
+    if !ctx.admin {
+        return auth::login_page(&app, &ctx, "lineup");
+    }
+    let s = settings(&app);
+    let template = s.get("lineup_stream").cloned().filter(|t| !t.is_empty()).unwrap_or_else(|| lineup::DEFAULT_STREAM.into());
+    let base = super::base_url(&headers);
+    let chans: Vec<Chan> = chosen(&app)
+        .await
+        .into_iter()
+        .map(|(mut ch, m)| {
+            if ch.logo.is_empty() {
+                ch.logo = m.and_then(|m| logo_of(&app, m.guide_id, m.pos, &base)).unwrap_or_default();
+            }
+            ch
+        })
+        .collect();
+    attachment(&ctx, lineup::m3u(&chans, &template, ""), "audio/x-mpegurl; charset=utf-8", "lineup.m3u")
+}
+
+fn logo_of(app: &Shared, guide_id: i64, pos: i64, base: &str) -> Option<String> {
+    let conn = app.db().ok()?;
+    let l: String = conn.query_row("SELECT logo FROM guide_channels WHERE guide_id = ?1 AND pos = ?2", params![guide_id, pos], |r| r.get::<_, Option<String>>(0)).ok().flatten()?;
+    if l.is_empty() {
+        None
+    } else if crate::source::is_web_link(&l) {
+        Some(l)
+    } else {
+        Some(format!("{base}/{}", l.trim_start_matches('/')))
+    }
+}
+
+/// XMLTV tags from the TV Guide's tag list ("Live,New,…").
+fn tag_elements(tags: &str) -> String {
+    let has = |t: &str| tags.split(',').any(|x| x.trim() == t);
+    let mut x = String::new();
+    if has("4K") {
+        x.push_str("<video><quality>UHDTV</quality></video>");
+    } else if has("HD") {
+        x.push_str("<video><quality>HDTV</quality></video>");
+    }
+    if has("Repeat") {
+        x.push_str("<previously-shown/>");
+    }
+    if has("Premiere") {
+        x.push_str("<premiere/>");
+    }
+    if has("Last chance") {
+        x.push_str("<last-chance/>");
+    }
+    if has("New") {
+        x.push_str("<new/>");
+    }
+    if has("Live") {
+        x.push_str("<live/>");
+    }
+    if has("CC") {
+        x.push_str(r#"<subtitles type="teletext"/>"#);
+    }
+    x
+}
+
+pub async fn export_xml(State(app): State<Shared>, headers: HeaderMap, Query(_q): Query<HashMap<String, String>>) -> Response {
+    let ctx = app.ctx(&headers);
+    if !ctx.admin {
+        return auth::login_page(&app, &ctx, "lineup");
+    }
+    let base = super::base_url(&headers);
+    let list = chosen(&app).await;
+    let mut x = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"EPGarr\">\n");
+    for (ch, m) in &list {
+        let mut ch = ch.clone();
+        if ch.logo.is_empty() {
+            if let Some(m) = m {
+                ch.logo = logo_of(&app, m.guide_id, m.pos, &base).unwrap_or_default();
+            }
+        }
+        x.push_str(&lineup::xmltv_channel(&ch));
+    }
+    if let Ok(conn) = app.db() {
+        if let Ok(mut st) = conn.prepare(
+            "SELECT start, stop, title, sub_title, episode, descr, icon, rating, categories, star, tags FROM guide_programmes WHERE guide_id = ?1 AND channel_pos = ?2 ORDER BY start",
+        ) {
+            for (ch, m) in &list {
+                let Some(m) = m else { continue };
+                let rows = st.query_map(params![m.guide_id, m.pos], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, Option<String>>(7)?,
+                        r.get::<_, Option<String>>(8)?,
+                        r.get::<_, Option<String>>(9)?,
+                        r.get::<_, Option<String>>(10)?,
+                    ))
+                });
+                for (start, stop, title, sub, ep, desc, img, rating, cats, star, tags) in rows.into_iter().flatten().flatten() {
+                    let e = esc;
+                    x.push_str(&format!(r#"<programme start="{}" stop="{}" channel="{}"><title>{}</title>"#, lineup::xmltv_time(start), lineup::xmltv_time(stop), e(&ch.tvg_id), e(&title)));
+                    if let Some(s) = sub.filter(|s| !s.is_empty()) {
+                        x.push_str(&format!("<sub-title>{}</sub-title>", e(&s)));
+                    }
+                    if let Some(d) = desc.filter(|s| !s.is_empty()) {
+                        x.push_str(&format!("<desc>{}</desc>", e(&d)));
+                    }
+                    for c in cats.and_then(|c| serde_json::from_str::<Vec<String>>(&c).ok()).unwrap_or_default() {
+                        x.push_str(&format!("<category>{}</category>", e(&c)));
+                    }
+                    if let Some(i) = img.filter(|i| crate::source::is_web_link(i)) {
+                        x.push_str(&format!(r#"<icon src="{}"/>"#, e(&i)));
+                    }
+                    if let Some(ep) = ep.filter(|s| !s.is_empty()) {
+                        x.push_str(&format!(r#"<episode-num system="onscreen">{}</episode-num>"#, e(&ep)));
+                    }
+                    x.push_str(&tag_elements(tags.as_deref().unwrap_or("")));
+                    if let Some(r) = rating.filter(|s| !s.is_empty()) {
+                        x.push_str(&format!("<rating><value>{}</value></rating>", e(&r)));
+                    }
+                    if let Some(v) = star.as_deref().and_then(|s| s.split_whitespace().find(|w| w.contains('/'))) {
+                        x.push_str(&format!("<star-rating><value>{}</value></star-rating>", e(v)));
+                    }
+                    x.push_str("</programme>\n");
+                }
+            }
+        }
+    }
+    x.push_str("</tv>\n");
+    attachment(&ctx, x, "application/xml; charset=utf-8", "lineup.xml")
+}

@@ -1,6 +1,6 @@
 [package]
 name = "epg-loader"
-version = "0.14.2"
+version = "0.15.0"
 edition = "2021"
 description = "Enriches an XMLTV guide with channel logos, TMDB posters, ratings and categories for Emby"
 publish = false
@@ -13,7 +13,7 @@ clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 quick-xml = "0.36"
 # rustls instead of OpenSSL, so the build needs no libssl-dev.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json"] }
 # "bundled" compiles SQLite in, so no system libsqlite3-dev is needed.
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -25,11 +25,20 @@ axum = { version = "0.8", features = ["multipart", "ws"] }
 tokio-util = { version = "0.7", features = ["io"] }
 bcrypt = "0.17"
 # Custom logo file names.
-sha2 = "0.10"
+sha2 = { version = "0.10", features = ["oid"] }
 base64 = "0.22"
 # Local times on the pages (uses TZ and the system time zone database).
 jiff = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+# Two-factor sign-in: authenticator codes (HMAC-SHA1), their QR code, and security keys
+# (ES256 and RS256 signatures). All pure Rust.
+hmac = "0.12"
+# The operating system's random numbers, on every OS (secrets, codes, challenges).
+getrandom = "0.2"
+sha1 = "0.10"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+rsa = { version = "0.9", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 # One log for everything (see web/logfile.rs).

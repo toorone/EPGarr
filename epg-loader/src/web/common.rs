@@ -107,6 +107,12 @@ pub fn source_label(src: &str) -> String {
     if src.trim().is_empty() {
         return "no source set".into();
     }
+    if src.starts_with("sd:") {
+        return "Schedules Direct".into();
+    }
+    if src.starts_with("gn:") {
+        return "Gracenote IDs via Schedules Direct".into();
+    }
     match src.split_once("://") {
         Some((_, rest)) => {
             let host = rest.split(['/', '?', '#']).next().unwrap_or("");

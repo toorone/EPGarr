@@ -162,13 +162,14 @@ table.compact td, table.compact th { padding-top: 0.4rem; padding-bottom: 0.4rem
 .danger-text { color: #e06a6a; }
 @media (max-width: 640px) { .guide-list { grid-template-columns: minmax(0, 1fr); } .guide-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .guide-facts dt, .guide-facts dd { grid-row: auto; } }
 /* Settings */
-.set-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
-.set-tabs { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.25rem; }
-.set-tabs a { display: flex; align-items: center; gap: 0.65rem; padding: 0.6rem 0.8rem; border-radius: 10px; color: var(--muted); font-weight: 500; transition: background 0.15s, color 0.15s; }
-.set-tabs a:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); text-decoration: none; }
-.set-tabs a.active { background: var(--accent-soft); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
-.set-tabs svg { width: 18px; height: 18px; flex: none; }
-.set-tabs a.active svg { color: var(--accent); }
+/* Tabs across the top of a page (Settings sections, the pages under Guides): like the other tab rows. */
+.page-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; width: fit-content; max-width: 100%; padding: 3px; margin: 0 0 1.25rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.page-tabs a { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.95rem; border-radius: 9px; color: var(--muted); font-weight: 500; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.page-tabs a:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); text-decoration: none; }
+.page-tabs a.active { background: var(--accent-soft); color: var(--text); }
+.page-tabs svg { width: 16px; height: 16px; flex: none; }
+.page-tabs a.active svg { color: var(--accent); }
+.set-top { display: block; }
 .set-panels { min-width: 0; max-width: 880px; }
 .set-panels-wide { max-width: none; }
 .set-panels > .card { margin: 0; }
@@ -184,15 +185,33 @@ table.compact td, table.compact th { padding-top: 0.4rem; padding-bottom: 0.4rem
 .set-panels > .card + .card { margin-top: 1.25rem; }
 .set-panels .row { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 input.short { max-width: 8rem; }
-.save-bar { grid-column: 1 / -1; position: sticky; bottom: 1rem; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--accent); box-shadow: var(--shadow-3); }
+.save-bar { margin-top: 1.25rem; max-width: 880px; position: sticky; bottom: 1rem; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--accent); box-shadow: var(--shadow-3); }
 .save-bar[hidden] { display: none; }
 .save-bar span { margin-right: auto; color: var(--muted); }
 .save-bar button { margin: 0; }
 @media (max-width: 760px) {
-  .set-layout { grid-template-columns: 1fr; }
-  .set-tabs { position: static; flex-direction: row; overflow-x: auto; }
-  .set-tabs a { white-space: nowrap; }
+  .page-tabs { flex-wrap: nowrap; overflow-x: auto; }
 }
+/* Guides in the menu: an arrow on hover, and a flyout with its pages to the right. */
+.nav-group { position: relative; }
+.nav-group > a.item { position: relative; }
+.nav-arrow { margin-left: auto; display: grid; place-items: center; opacity: 0; transform: translateX(-3px); transition: opacity 0.15s, transform 0.15s; }
+.nav-group:hover .nav-arrow, .nav-group:focus-within .nav-arrow { opacity: 1; transform: none; }
+.nav a.item .nav-arrow svg { width: 15px; height: 15px; }
+.nav-fly { display: none; position: absolute; left: 100%; top: -6px; padding-left: 12px; z-index: 20; }
+.nav-group:hover .nav-fly, .nav-group:focus-within .nav-fly { display: block; }
+.nav-fly-box { display: flex; flex-direction: column; gap: 2px; min-width: 190px; padding: 0.45rem; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); box-shadow: var(--shadow-3); }
+.nav-fly-title { padding: 0.3rem 0.65rem 0.35rem; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.nav-fly a { padding: 0.55rem 0.7rem; border-radius: 8px; color: var(--text); font-weight: 500; }
+.nav-fly a:hover { background: rgba(255, 255, 255, 0.06); text-decoration: none; }
+.nav-fly a.active { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+@media (prefers-color-scheme: light) { .nav-fly a:hover { background: rgba(15, 23, 42, 0.05); } }
+@media (min-width: 761px) and (max-width: 1100px) { .nav-arrow { position: absolute; right: -2px; top: 50%; margin-top: -8px; } }
+/* On phones the menu is a row: the tabs on the Guides pages take the flyout's place. */
+@media (max-width: 760px) { .nav-fly, .nav-arrow { display: none !important; } }
+a.nav-who, a.nav-avatar { text-decoration: none; }
+a.nav-who:hover .nav-user, a.nav-avatar:hover { color: var(--accent); }
+.nav-avatar.active { box-shadow: 0 0 0 2px var(--accent); }
 .act-summary a { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.9rem; border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: 0.9rem; }
 .act-summary a:hover { text-decoration: none; filter: brightness(1.15); }
 .act-summary svg { width: 16px; height: 16px; color: var(--accent); }
@@ -983,3 +1002,29 @@ table.compact td { vertical-align: middle; }
 .sv-item strong, .sv-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-item span { font-size: 0.78rem; }
 [hidden].tm-kind { display: none; }
+
+/* ---------- account and two-factor sign-in ---------- */
+.acct { display: grid; gap: 1.25rem; max-width: 880px; }
+.acct .card { margin: 0; }
+.mfa-setup { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.mfa-qr { padding: 10px; background: #fff; border-radius: 12px; line-height: 0; }
+.mfa-qr svg { width: 200px; height: 200px; display: block; }
+.mfa-steps { margin: 0 0 1rem; padding-left: 1.2rem; display: grid; gap: 0.45rem; }
+.mfa-secret { font-size: 0.95rem; letter-spacing: 0.05em; user-select: all; word-break: break-all; }
+.code-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.4rem 1rem; margin: 0.6rem 0 1rem; padding-left: 1.6rem; }
+.code-list code { font-size: 1rem; letter-spacing: 0.04em; }
+.mfa-add input { font-family: inherit; }
+.mfa-key button { width: 100%; display: inline-flex; justify-content: center; align-items: center; gap: 0.5rem; }
+.mfa-key svg, .mfa-add svg { width: 17px; height: 17px; }
+.mfa-or { display: flex; align-items: center; gap: 0.75rem; margin: 1.1rem 0 0.4rem; color: var(--muted); font-size: 0.85rem; }
+.mfa-or::before, .mfa-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+button.linklike, .auth-wrap .card button.linklike { width: auto; margin: 0.6rem 0 0; padding: 0; background: none; border: 0; box-shadow: none; color: var(--muted); font-weight: 400; text-decoration: underline; cursor: pointer; }
+@media (max-width: 760px) { .mfa-setup { grid-template-columns: 1fr; } }
+
+/* ---------- Local Lineup ---------- */
+.pill-warn { background: rgba(242, 169, 59, 0.15); color: #f2a93b; }
+.pill-off { color: var(--muted); }
+.ln-sum { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0.2rem; }
+.ln-table td:first-child, .ln-table th:first-child { width: 2rem; }
+.ln-table td:nth-child(7) { white-space: nowrap; }
+.ln-table input[type="checkbox"] { margin: 0; }
