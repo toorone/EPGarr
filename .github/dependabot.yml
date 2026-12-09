@@ -1,0 +1,23 @@
+# Dependabot: alerts for known vulnerabilities, and weekly update pull requests
+# for the Rust crates, the Docker base image and the GitHub Actions.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /epg-loader
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      rust-crates:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

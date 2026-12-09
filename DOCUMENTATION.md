@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.0**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.1**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -102,7 +102,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.0`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.1`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -590,6 +590,9 @@ One log for everything: the Activity page, `docker logs epgarr`, and `data/logs/
 - Two-factor sign-in per user: an authenticator app with backup codes, or security keys and passkeys. Admins can reset it for a user.
 - To reach EPGarr from the internet, put it behind a reverse proxy with https.
 - **Set a channel logo from URL** lets an admin have the server fetch any address. Make only people you trust admins.
+- The code is checked on GitHub with CodeQL code scanning on every change and weekly, and Dependabot watches the Rust crates, the Docker base image and the GitHub Actions for known vulnerabilities.
+
+**Found a security problem?** Please report it privately, not in a public issue: see [SECURITY.md](SECURITY.md).
 
 What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's ratings file; tv-logos and iptv-org on GitHub; the public guide sites when you open that tab; GitHub for the newest release; for Local Lineup the Census Bureau (zip code list), the FCC (stations) and, with an account, Schedules Direct (lineups and their guides). Posters and logos are loaded by your browser from where they are.
 

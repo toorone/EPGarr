@@ -4,6 +4,19 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.1 — 2026-12-09: security policy and code scanning
+
+### Added
+- **SECURITY.md**: which versions get fixes and how to report a security
+  problem privately (GitHub's private vulnerability reporting).
+- **CodeQL code scanning** of the Rust program, the pages' JavaScript and the
+  GitHub workflows, on every change and weekly.
+- **Dependabot** for the Rust crates, the Docker base image and the GitHub
+  Actions.
+
+### Changed
+- The build workflow's token only gets the permissions each step needs.
+
 ## 0.15.0 — 2026-12-09: Local Lineup, two-factor sign-in
 
 ### Added
