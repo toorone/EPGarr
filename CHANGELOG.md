@@ -4,6 +4,13 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.13 — 2026-12-09: README brought up to date
+
+### Changed
+- The README (the GitHub page) describes what is new since 0.13: Local
+  Lineup and Schedules Direct, the Address setting, Activity's tabs,
+  two-factor sign-in and the Get started steps. No change to the program.
+
 ## 0.15.12 — 2026-12-09: menu order, two-factor reminder
 
 ### Changed
