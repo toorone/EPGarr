@@ -631,7 +631,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <select id="logo_country" name="logo_country">{logo_country}</select>
 <p class="hint">Used when a channel id has no country.</p>
 </section>
-<section class="card set-panel" id="lineups"><h2>Lineups</h2>
+<section class="card set-panel" id="lineups"><h2>Schedules Direct &amp; lineups</h2>
 <p class="hint mt0">For <a href="lineup">Local Lineup</a>. Over-the-air stations come from the FCC and need nothing here.</p>
 <h3 class="adv-h">Schedules Direct</h3>
 <p class="hint mt0">Optional: a paid account at <a href="https://www.schedulesdirect.org/" target="_blank" rel="noopener">schedulesdirect.org</a> gives the exact cable, satellite and antenna lineups of your zip code, and guides from them (and from a Gracenote-ID file). Nothing from it is stored: it is downloaded when a lineup is shown or a guide is built.</p>
@@ -740,7 +740,7 @@ pub fn tabs_nav() -> String {
     let sections = [
         ("artwork", "grid", "Artwork &amp; info"),
         ("logos", "tv", "Channel logos"),
-        ("lineups", "pin", "Lineups"),
+        ("lineups", "pin", "Schedules Direct &amp; lineups"),
         ("users", "user", "Users"),
         ("backups", "history", "Backups"),
         ("advanced", "settings", "Advanced"),

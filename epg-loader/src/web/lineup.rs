@@ -117,7 +117,7 @@ async fn sd_lists(s: &HashMap<String, String>, zip: &str) -> Result<(Vec<SdLineu
 pub async fn sd_account_list(app: &Shared) -> Result<Vec<SdLineup>, String> {
     let s = settings(app);
     if sd_account(&s).is_none() {
-        return Err("Add your Schedules Direct account in Settings › Lineups first (a paid subscription at schedulesdirect.org). Then the lineups in it are listed here; add lineups to it on Guides › Local Lineup.".into());
+        return Err("Add your Schedules Direct account in Settings › Schedules Direct & lineups first (a paid subscription at schedulesdirect.org). Then the lineups in it are listed here; add lineups to it on Guides › Local Lineup.".into());
     }
     let (account, _) = sd_lists(&s, "").await?;
     if account.is_empty() {
@@ -154,7 +154,7 @@ async fn channels(app: &Shared, s: &HashMap<String, String>, c: &Choice) -> (Vec
         }
     } else if let Some(id) = c.provider.strip_prefix("sd:") {
         match sd_account(s) {
-            None => notes.push("Schedules Direct is not set up: add the account in Settings › Lineups.".into()),
+            None => notes.push("Schedules Direct is not set up: add the account in Settings › Schedules Direct & lineups.".into()),
             Some((u, p)) => match lineup::Sd::login(&client, &u, &p).await {
                 Err(e) => notes.push(format!("{e:#}")),
                 Ok(sd) => {
@@ -597,7 +597,7 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Reque
         "sd_add" => {
             let id = f.get("lineup");
             match sd_account(&s) {
-                None => app.flash(&ctx, "error", "Add your Schedules Direct account in Settings › Lineups first."),
+                None => app.flash(&ctx, "error", "Add your Schedules Direct account in Settings › Schedules Direct & lineups first."),
                 Some((u, p)) => {
                     let r = async {
                         let client = lineup::http_client()?;

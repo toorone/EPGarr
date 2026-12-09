@@ -195,6 +195,19 @@
       browse();
 
       render(data);
+      // Lookups | Builds | Log: one shows at a time; the choice is in the address (#log).
+      var tabs = document.querySelectorAll('[data-act-tab]');
+      function showTab(id) {
+        if (!document.querySelector('[data-act-tab="' + id + '"]')) id = 'lookups';
+        tabs.forEach(function (a) { var on = a.dataset.actTab === id; a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+        document.querySelectorAll('[data-act-panel]').forEach(function (p) { p.hidden = p.dataset.actPanel !== id; });
+        if (id === 'log') $('act-log').scrollTop = $('act-log').scrollHeight;
+      }
+      tabs.forEach(function (a) {
+        a.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', '#' + a.dataset.actTab); showTab(a.dataset.actTab); });
+      });
+      showTab(location.hash.slice(1));
+      window.addEventListener('hashchange', function () { showTab(location.hash.slice(1)); });
       $('act-log').scrollTop = $('act-log').scrollHeight;
       // live.js passes on what the server sends; "updated x ago" counts up in between.
       var got = Date.now();

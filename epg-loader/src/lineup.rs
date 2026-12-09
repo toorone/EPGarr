@@ -462,7 +462,7 @@ impl Sd {
     /// Log in with the username and the SHA-1 of the password.
     pub async fn login(client: &reqwest::Client, user: &str, pass_sha1: &str) -> Result<Sd> {
         if user.is_empty() || pass_sha1.is_empty() {
-            bail!("No Schedules Direct account is set up (Settings › Lineups).");
+            bail!("No Schedules Direct account is set up (Settings › Schedules Direct & lineups).");
         }
         let now = timeutil::now_unix();
         if let Some((u, t, at)) = SD_TOKEN.lock().unwrap().clone() {

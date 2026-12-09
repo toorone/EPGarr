@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.10**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.11**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.10`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.11`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -239,6 +239,8 @@ PNG, JPEG, WebP or GIF, up to 2 MB, 32 to 4096 pixels a side; SVG is not accepte
 
 ## 8. Activity
 
+Three tabs at the top: **Lookups** (the first four below), **Builds** and **Log**. The tab is in the address (`activity#log`), so a bookmark or reload keeps it; **Build now** and **Cancel** come back to Builds.
+
 - **Background lookups** (top): what they are doing, **Start** and **Pause**, progress in titles with an estimate of the time left, and below it the progress of TheSportsDB matches. Paused lookups stay paused until you press Start.
 - **Cards**: titles in the TMDB cache, matched, not found; series found on TVmaze; matches found on TheSportsDB; titles still to look up; titles skipped (news, sports, filler).
 - **Found by service**: for your sources, TMDB, TVmaze, TheSportsDB, IMDb, **Schedules Direct** (when a guide is made from it) and your own matches:
@@ -247,8 +249,8 @@ PNG, JPEG, WebP or GIF, up to 2 MB, 32 to 4096 pixels a side; SVG is not accepte
   - Below, the titles themselves, per service, **Found** or **Not found**, with a filter. The first 60 are shown.
   - Schedules Direct is a guide source, not a service titles are looked up on, so its row counts the guides made from it (on): **Titles** are the titles in them, **Found** those it sent a description for, and on the right the programmes with its artwork, an age rating and a description. Its list shows the titles with their artwork.
 - **Recently looked up**: the latest 20 TMDB lookups.
-- **Guide build**: **Build all guides now**, or **Cancel** while something runs; and for each guide its status, last update, channels and **Build now**. Cancelling keeps the previous guide files and everything looked up so far.
-- **Log**: the end of EPGarr's log, live, in colour: errors red, warnings orange (also cancelled and slowed-down lookups), finished steps green, starts blue, the heading of each guide's build bold white; the time is grey, the guide's name purple and service names blue.
+- **Guide build** (Builds tab): **Build all guides now**, or **Cancel** while something runs; and for each guide its status, last update, channels and **Build now**. Cancelling keeps the previous guide files and everything looked up so far.
+- **Log** (Log tab): the end of EPGarr's log, live, in colour: errors red, warnings orange (also cancelled and slowed-down lookups), finished steps green, starts blue, the heading of each guide's build bold white; the time is grey, the guide's name purple and service names blue.
 
 ## 9. Guides: XML Guides and Local Lineup
 
@@ -266,7 +268,7 @@ Guides › **XML Guides**. Every guide has its own source and settings, and is i
 |---|---|
 | Name | Up to 60 characters, and unique. The address is made from it: `US Locals!` becomes `guides/us-locals.xml`. |
 | Source address | An http(s) address of an XMLTV file, plain or gzipped, or a file on the server (below). **Test source** downloads it and says how many channels and programmes it has. Also `sd:<lineup>` and `gn:<file>`, which **Make a guide** on Local Lineup fills in (see [Guides from Schedules Direct](#guides-from-schedules-direct-and-gracenote-ids)). |
-| Public guides | Free guides from epgshare01, iptv-epg.org and epg.guru, and **Schedules Direct**: the lineups in your Schedules Direct account (Settings › Lineups; add lineups on Guides › Local Lineup). Choose a site, filter, and click one: its address is filled in (`sd:<lineup>` for Schedules Direct). Ones you already use are marked. |
+| Public guides | Free guides from epgshare01, iptv-epg.org and epg.guru, and **Schedules Direct**: the lineups in your Schedules Direct account (Settings › Schedules Direct & lineups; add lineups on Guides › Local Lineup). Choose a site, filter, and click one: its address is filled in (`sd:<lineup>` for Schedules Direct). Ones you already use are marked. |
 | Days to keep | Leaves out programmes that start later than this many days from now. Empty or 0 keeps everything; at most 60. |
 | Rebuild every (hours) | 0.5 to 168. Empty uses the default in Settings › Advanced. |
 | Logo country | Used for channels whose id does not end in a country (like `.us`). Default: the one in Settings › Channel logos. |
@@ -280,6 +282,7 @@ The same source cannot be used by two guides (`http`/`https`, upper and lower ca
 
 ### A guide's card
 
+- Next to its status, a tag says where the guide comes from: **Schedules Direct**, **Gracenote IDs**, **epgshare01**, **iptv-epg.org**, **epg.guru**, **Web address** or **Your file**. The line under it has the detail: the site's name (never the full address, which may hold a password), the lineup id, or the file name; then the days kept and how often it is rebuilt.
 - The eye opens it in the TV Guide, the pencil edits it.
 - **⋯**: **Test source**, **Turn off** / **Turn on**, **Delete**. Deleting removes its guide files too. The only guide cannot be deleted, only turned off.
 - **Build now** builds just this guide. It is not available while a build runs or the guide is off.
@@ -345,7 +348,7 @@ Your matches are used by the XMLTV export, and kept when the lineup is fetched a
 
 **Exports** (head of the list; they have the ticked channels):
 
-- **Export M3U**: `lineup.m3u` (`lineup-2.m3u` for tab 2 and so on), one entry per channel with `tvg-id`, `tvg-chno`, `tvg-name`, a logo (from the matched guide channel if the lineup has none), `tvc-guide-stationid` if known, and `group-title` Local, National, Provider or File. The stream address is made from **Stream address for the M3U** in Settings › Lineups (default `http://hdhomerun.local:5004/auto/v{number}`, for an HDHomeRun). Channels from a Gracenote-ID file keep their own address. Channels without a number are left out when the address needs `{number}`.
+- **Export M3U**: `lineup.m3u` (`lineup-2.m3u` for tab 2 and so on), one entry per channel with `tvg-id`, `tvg-chno`, `tvg-name`, a logo (from the matched guide channel if the lineup has none), `tvc-guide-stationid` if known, and `group-title` Local, National, Provider or File. The stream address is made from **Stream address for the M3U** in Settings › Schedules Direct & lineups (default `http://hdhomerun.local:5004/auto/v{number}`, for an HDHomeRun). Channels from a Gracenote-ID file keep their own address. Channels without a number are left out when the address needs `{number}`.
 - **Export XMLTV**: `lineup.xml` (`lineup-2.xml` for tab 2), the channels with these ids, and the programmes of those found in your guides (fuzzy matches too) from the TV Guide's data, as of the last build.
 
 **Make a guide** (for a Schedules Direct lineup in your account, or a Gracenote-ID file) adds a guide on XML Guides whose source is that lineup; press **Build now** there.
@@ -354,7 +357,7 @@ What is saved, for each tab: the zip code, distance, provider, the national-netw
 
 ### Guides from Schedules Direct and Gracenote IDs
 
-A guide whose source is `sd:<lineup id>` (e.g. `sd:USA-IL57303-X`) or `gn:<file in data/sources>` is downloaded from Schedules Direct when it is built: the lineup's stations (or the file's Gracenote station ids), their schedules for **Days to download** (Settings › Lineups, 7 by default, 1 to 21) and the programmes' details. They are written as XMLTV into a temporary file in `data/cache`, which the build then reads like any other source and removes. Apart from the finished guide, only the artwork (below) is kept.
+A guide whose source is `sd:<lineup id>` (e.g. `sd:USA-IL57303-X`) or `gn:<file in data/sources>` is downloaded from Schedules Direct when it is built: the lineup's stations (or the file's Gracenote station ids), their schedules for **Days to download** (Settings › Schedules Direct & lineups, 7 by default, 1 to 21) and the programmes' details. They are written as XMLTV into a temporary file in `data/cache`, which the build then reads like any other source and removes. Apart from the finished guide, only the artwork (below) is kept.
 
 What it has: title, episode title, description, **cast and crew** (`<credits>`: director, actors with their characters, writers, producers, hosts, guests), genres plus Movie, Series or Sports, the date (the year of a film, the original air date of an episode), **season/episode numbers** (`xmltv_ns`, first, so media servers and the TV Guide use them) and `dd_progid`, New, Live, Premiere and Repeat (with the original air date in `<previously-shown>`), HD or 4K, subtitles, US TV and film ratings, and the show's or film's **artwork** (`<icon>`). Channel ids are call-sign style (`WGNTV.us`), with the channel number and the station's logo.
 
@@ -389,9 +392,9 @@ Titles already looked up are kept per language and rating country; changing eith
 | Fill in missing logos from tv-logos, then iptv-org | on | Logos in the source are always kept |
 | Default logo country | United States | For channels whose id has no country |
 
-### Lineups
+### Schedules Direct & lineups
 
-For [Local Lineup](#local-lineup). Over-the-air stations need nothing here.
+For [Local Lineup](#local-lineup) and guides from Schedules Direct. Over-the-air stations need nothing here.
 
 | Setting | Default | Meaning |
 |---|---|---|

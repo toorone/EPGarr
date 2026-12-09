@@ -4,6 +4,17 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.11 — 2026-12-09: tidier Activity, Settings and guide cards
+
+### Changed
+- Activity has three tabs: **Lookups**, **Builds** and **Log**, instead of
+  one long page. The tab stays in the address, and Build now and Cancel come
+  back to Builds.
+- Settings › Lineups is now **Schedules Direct & lineups**.
+- XML Guides: every card has a tag saying where the guide comes from
+  (Schedules Direct, Gracenote IDs, epgshare01, iptv-epg.org, epg.guru, Web
+  address or Your file); the line under it shows the lineup id or file name.
+
 ## 0.15.10 — 2026-12-09: EPGarr's address, Schedules Direct keeps its artwork
 
 ### Added

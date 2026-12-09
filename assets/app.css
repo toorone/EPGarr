@@ -987,6 +987,11 @@ table.compact td { vertical-align: middle; }
 .guide-card .hero-head h2 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .guide-state { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
 .guide-state button { height: 36px; padding: 0 0.9rem; font-size: 0.9rem; white-space: nowrap; }
+.src-tag { margin-right: auto; font-size: 0.74rem; padding: 0.12rem 0.55rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.src-tag.src-sd { color: #7cc4ff; border-color: rgba(124, 196, 255, 0.4); }
+.src-tag.src-public { color: #b79cff; border-color: rgba(183, 156, 255, 0.4); }
+.src-tag.src-file { color: #8fd18f; border-color: rgba(143, 209, 143, 0.4); }
+.act-tabs { margin-bottom: 0; }
 .card h2 svg { flex: none; }
 /* Both key links as wide as each other, so the fields line up. */
 .key-link { min-width: 11.5rem; justify-content: center; }

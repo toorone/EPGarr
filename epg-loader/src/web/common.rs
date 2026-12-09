@@ -107,11 +107,11 @@ pub fn source_label(src: &str) -> String {
     if src.trim().is_empty() {
         return "no source set".into();
     }
-    if src.starts_with("sd:") {
-        return "Schedules Direct".into();
+    if let Some(id) = src.strip_prefix("sd:") {
+        return format!("lineup {id}");
     }
-    if src.starts_with("gn:") {
-        return "Gracenote IDs via Schedules Direct".into();
+    if let Some(f) = src.strip_prefix("gn:") {
+        return format!("{f}, via Schedules Direct");
     }
     match src.split_once("://") {
         Some((_, rest)) => {
@@ -120,7 +120,34 @@ pub fn source_label(src: &str) -> String {
             let host = host.split(':').next().unwrap_or(host);
             if host.is_empty() { "file on the server".into() } else { host.to_string() }
         }
-        None => "file on the server".into(),
+        // A file on the server: its name.
+        None => src.trim().rsplit(['/', '\\']).next().filter(|n| !n.is_empty()).map_or_else(|| "file on the server".into(), String::from),
+    }
+}
+
+/// Where a guide comes from, as a short tag on its card: (css kind, words).
+pub fn source_kind(src: &str) -> (&'static str, &'static str) {
+    let s = src.trim().to_ascii_lowercase();
+    if s.starts_with("sd:") {
+        ("sd", "Schedules Direct")
+    } else if s.starts_with("gn:") {
+        ("sd", "Gracenote IDs")
+    } else if s.is_empty() {
+        ("none", "No source")
+    } else if s.starts_with("http://") || s.starts_with("https://") {
+        let host = source_label(&s);
+        let host = host.trim_start_matches("www.");
+        if host.ends_with("epgshare01.online") {
+            ("public", "epgshare01")
+        } else if host.ends_with("iptv-epg.org") {
+            ("public", "iptv-epg.org")
+        } else if host.ends_with("epg.guru") {
+            ("public", "epg.guru")
+        } else {
+            ("web", "Web address")
+        }
+    } else {
+        ("file", "Your file")
     }
 }
 
@@ -159,6 +186,10 @@ mod tests {
         assert_eq!(hours_text(6.0), "6");
         assert_eq!(hours_text(2.5), "2.5");
         assert_eq!(source_label("http://user:pw@epg.example.com:8080/x.xml"), "epg.example.com");
-        assert_eq!(source_label("/srv/guide.xml"), "file on the server");
+        assert_eq!(source_label("/srv/guide.xml"), "guide.xml");
+        assert_eq!(source_kind("sd:USA-IL00001-X"), ("sd", "Schedules Direct"));
+        assert_eq!(source_kind("https://epgshare01.online/epgshare01/epg_ripper_US1.xml.gz").1, "epgshare01");
+        assert_eq!(source_kind("http://me:pw@provider.tv/xmltv.php").1, "Web address");
+        assert_eq!(source_kind("/data/sources/mine.xml").1, "Your file");
     }
 }
