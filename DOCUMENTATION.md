@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.2**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.3**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -30,6 +30,7 @@ _This document describes EPGarr **0.15.2**. It is updated with every release; wh
 22. [Limits and times at a glance](#22-limits-and-times-at-a-glance)
 23. [Problems and answers](#23-problems-and-answers)
 24. [Command line](#24-command-line)
+25. [License](#25-license)
 
 ---
 
@@ -102,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.2`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.3`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -321,10 +322,19 @@ Guides › **Local Lineup** (admins). Enter a US zip code and see the channels y
 | Status | Means |
 |---|---|
 | Found | The guide channel's id is the same (`WGNTV.us`), or starts with the call sign, or its name is the call sign or the channel's name, or its id holds the channel's Gracenote station id. |
-| Fuzzy match | A guess from the names: the call sign without its ending (`WLS` of `WLS-TV`) is a word in the guide channel's name or id, or the names agree once HD, East, Channel and the like are left out. Check these. |
+| Fuzzy match | A guess from the names: the call sign without its ending (`WLS` of `WLS-TV`) is a word in the guide channel's name or id, or the words of the names agree once HD, East, Channel and the like are left out. Whole words only: `KELO` is not found in `Nickelodeon`. Check these. |
+| Matched by you | You chose or confirmed it (below). Counts as found. |
 | Not found | None of your guides has it. |
 
 The guide and channel it was found in are shown next to it.
+
+**Matching by hand**, on the right of each row:
+
+- **Confirm** (fuzzy matches): it is the right channel; it becomes **Matched by you**.
+- **Match…** (not found) or **Change**: a list of all your guides' channels opens, searched for the channel's name to start with. Click the right one. **None of my guides has it** marks it as not found, also if a guess was wrong.
+- **Undo**: back to what EPGarr works out by itself.
+
+Your matches are used by the XMLTV export, and kept when the lineup is fetched again. They belong to the channel's id (e.g. `WGNTV.us`), so they also apply in other lineups with that channel. If the guide channel you chose is no longer in your guides, the automatic match is used again.
 
 **Exports** (head of the list; they have the ticked channels: untick channels and **Save choices**):
 
@@ -333,7 +343,7 @@ The guide and channel it was found in are shown next to it.
 
 **Make a guide** (for a Schedules Direct lineup in your account, or a Gracenote-ID file) adds a guide on XML Guides whose source is that lineup; press **Build now** there.
 
-What is saved: the zip code, distance, provider, the national-networks box and the channels you unticked. EPGarr keeps no lineup database of its own: lineups are fetched when the page is shown.
+What is saved: the zip code, distance, provider, the national-networks box, the channels you unticked and your matches. EPGarr keeps no lineup database of its own: lineups are fetched when the page is shown.
 
 ### Guides from Schedules Direct and Gracenote IDs
 
@@ -675,3 +685,7 @@ docker exec -u 1000:1000 epgarr epg-loader build --guide us-locals
 Options: `--dry-run` (write no guide files and record no build), `--no-tmdb` (no TMDB requests; what is known already is used). Environment: `TMDB_API_KEY` overrides the saved key in builds and lookups; `EPGARR_LISTEN` changes the address inside the container (default `0.0.0.0:80`; keep port 80, the container's health check asks there. For another port on the host change the first number in `ports:`).
 
 How the program is put together is in [epg-loader/README.md](epg-loader/README.md).
+
+## 25. License
+
+EPGarr is free software under the [GNU General Public License, version 3 or later](LICENSE). You may use it, change it and share it. If you share a changed version, or images built from it, its source code must be shared under the same license.

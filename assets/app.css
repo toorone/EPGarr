@@ -1034,7 +1034,11 @@ button.linklike, .auth-wrap .card button.linklike { width: auto; margin: 0.6rem 
 .pill-warn { background: rgba(242, 169, 59, 0.15); color: #f2a93b; }
 .pill-off { color: var(--muted); }
 /* Local Lineup: area and provider side by side, the channels under them. */
-.ln-steps { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 1.25rem; align-items: start; margin-bottom: 1.25rem; }
+.ln-intro { margin: -0.35rem 0 1.25rem; }
+.ln-steps { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 1.25rem; align-items: stretch; margin-bottom: 1.25rem; }
+.ln-step { display: flex; flex-direction: column; }
+.ln-step > .form-actions { margin-top: auto; padding-top: 1rem; }
+.ln-steps + .flash, .ln-steps ~ .card { margin-top: 0; }
 .ln-steps > .card { margin: 0; }
 .ln-step h2 { margin-top: 0; }
 .ln-step select, .ln-step input[type="text"] { max-width: 100%; }
@@ -1058,5 +1062,16 @@ button.linklike, .auth-wrap .card button.linklike { width: auto; margin: 0.6rem 
 .seg button.active { background: var(--accent-soft); color: var(--text); }
 @media (max-width: 900px) { .ln-steps { grid-template-columns: minmax(0, 1fr); } }
 .ln-table td:first-child, .ln-table th:first-child { width: 2rem; }
-.ln-table td:nth-child(7) { white-space: nowrap; }
+.ln-table td { vertical-align: middle; }
+.ln-st { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; flex-wrap: wrap; min-width: 280px; }
+.ln-st-what { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.ln-st-what .pill { flex: none; }
+.ln-st .row-actions { margin-left: auto; white-space: nowrap; }
+.ln-st .row-actions button { padding: 0.3rem 0.65rem; font-size: 0.85rem; }
+.ln-gc { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; margin: 0.6rem 0 0; }
+.ln-gc-item { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; width: 100%; margin: 0; padding: 0.5rem 0.75rem; border: 0; border-radius: 8px; background: transparent; color: var(--text); box-shadow: none; text-align: left; font-weight: 400; }
+.ln-gc-item:hover, .ln-gc-item:focus-visible { background: var(--accent-soft); }
+.ln-gc-item .muted { font-size: 0.82rem; }
+.ln-gc-item[hidden] { display: none; }
+#ln-dlg-q { width: 100%; max-width: none; }
 .ln-table input[type="checkbox"] { margin: 0; }

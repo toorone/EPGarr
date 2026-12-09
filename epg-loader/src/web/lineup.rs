@@ -159,6 +159,27 @@ fn guide_channels(app: &Shared) -> Vec<lineup::GuideChan> {
         .unwrap_or_default()
 }
 
+/// Your own matches: lineup tvg-id → "guide id<TAB>channel id", or "none".
+fn manual_matches(s: &HashMap<String, String>) -> HashMap<String, String> {
+    s.get("lineup_matches").and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default()
+}
+
+/// A channel's match: yours if you chose one, else the one worked out.
+fn find_match(ch: &Chan, guides: &[lineup::GuideChan], man: &HashMap<String, String>) -> Option<Match> {
+    match man.get(&ch.tvg_id).map(String::as_str) {
+        Some("none") => None,
+        Some(v) => {
+            let (gid, cid) = v.split_once('\t').unwrap_or(("", ""));
+            guides
+                .iter()
+                .find(|g| g.guide_id.to_string() == gid && g.id == cid)
+                .map(|g| Match { status: Status::Found, guide_id: g.guide_id, guide: g.guide.clone(), pos: g.pos, channel_id: g.id.clone(), channel_name: g.name.clone(), by_you: true })
+                .or_else(|| lineup::match_channel(ch, guides))
+        }
+        None => lineup::match_channel(ch, guides),
+    }
+}
+
 fn provider_options(c: &Choice, files: &[String], account: &[SdLineup], at_zip: &[SdLineup]) -> String {
     let row = |v: &str, name: &str, kind: &str, detail: &str, badge: &str| {
         format!(
@@ -210,7 +231,8 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
         notes.push(e);
     }
     let guides = guide_channels(&app);
-    let matches: Vec<Option<Match>> = chans.iter().map(|ch| lineup::match_channel(ch, &guides)).collect();
+    let man = manual_matches(&s);
+    let matches: Vec<Option<Match>> = chans.iter().map(|ch| find_match(ch, &guides, &man)).collect();
     let count = |st: Status| matches.iter().filter(|m| m.as_ref().map(|m| m.status) == Some(st)).count();
     let (found, fuzzy) = (count(Status::Found), count(Status::Fuzzy));
     let missing = chans.len() - found - fuzzy;
@@ -219,15 +241,26 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
         .iter()
         .zip(&matches)
         .map(|(ch, m)| {
-            let status = match m {
-                Some(m) if m.status == Status::Found => format!(r#"<span class="pill pill-ok">Found</span> <span class="muted">{} · {}</span>"#, esc(&m.guide), esc(&m.channel_name)),
-                Some(m) => format!(r#"<span class="pill pill-warn" title="A guess from the names: check it">Fuzzy match</span> <span class="muted">{} · {}</span>"#, esc(&m.guide), esc(&m.channel_name)),
-                None => r#"<span class="pill pill-off">Not found</span>"#.to_string(),
+            let id = esc(&ch.tvg_id);
+            let pair = |target: &str| esc(&format!("{}\n{target}", ch.tvg_id));
+            let change = |label: &str| format!(r#"<button type="button" class="ghost" data-match="{id}" data-name="{}">{label}</button>"#, esc(&ch.name));
+            let undo = format!(r#"<button class="ghost" form="ln-match" name="pair" value="{}" title="Go back to the automatic match">Undo</button>"#, pair("auto"));
+            let said_none = man.get(&ch.tvg_id).is_some_and(|v| v == "none");
+            let (pill, what, acts) = match m {
+                Some(m) if m.by_you => (r#"<span class="pill pill-ok">Matched by you</span>"#.to_string(), format!("{} · {}", m.guide, m.channel_name), format!("{}{undo}", change("Change"))),
+                Some(m) if m.status == Status::Found => (r#"<span class="pill pill-ok">Found</span>"#.to_string(), format!("{} · {}", m.guide, m.channel_name), change("Change")),
+                Some(m) => (
+                    r#"<span class="pill pill-warn" title="A guess from the names: check it">Fuzzy match</span>"#.to_string(),
+                    format!("{} · {}", m.guide, m.channel_name),
+                    format!(r#"<button class="secondary" form="ln-match" name="pair" value="{}" title="This is the right channel">Confirm</button>{}"#, pair(&format!("{}\t{}", m.guide_id, m.channel_id)), change("Change")),
+                ),
+                None if said_none => (r#"<span class="pill pill-off">Not found</span>"#.to_string(), "You said none of your guides has it".to_string(), format!("{}{undo}", change("Match…"))),
+                None => (r#"<span class="pill pill-off">Not found</span>"#.to_string(), String::new(), change("Match…")),
             };
+            let status = format!(r#"<div class="ln-st"><div class="ln-st-what">{pill}<span class="muted">{}</span></div><div class="row-actions">{acts}</div></div>"#, esc(&what));
             let detail = [ch.network.as_str(), ch.city.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ");
             format!(
                 r#"<tr data-st="{st}" data-q="{q}"><td><input type="checkbox" name="keep" value="{id}" aria-label="Include {name}"{chk}></td><td class="num">{num}</td><td><strong>{name}</strong>{call}</td><td><code>{id}</code></td><td class="muted">{detail}</td><td>{kind}</td><td>{status}</td></tr>"#,
-                id = esc(&ch.tvg_id),
                 chk = if c.skip.contains(&ch.tvg_id) { "" } else { " checked" },
                 num = esc(&ch.number),
                 name = esc(&ch.name),
@@ -269,8 +302,25 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
 <form method="post" id="ln-form">{csrf}<input type="hidden" name="action" value="keep"><div class="table-scroll"><table class="compact ln-table"><thead><tr><th><input type="checkbox" id="ln-all" aria-label="All channels" title="All"></th><th class="num">No.</th><th>Channel</th><th>tvg-id</th><th>Network</th><th>Type</th><th>In your guides</th></tr></thead><tbody>{rows}</tbody></table></div>
 <p class="hint">Untick channels to leave them out of the exports, then save. The XMLTV has the programmes of the channels found in your guides (fuzzy ones too). Channels without a number (some low-power stations, the national networks) are left out of the M3U when the stream address needs {{number}}.</p>
 <div class="form-actions"><button>Save choices</button></div></form>
-<form method="post" id="ln-guide">{csrf}<input type="hidden" name="action" value="make_guide"></form></div>"#,
+<form method="post" id="ln-guide">{csrf}<input type="hidden" name="action" value="make_guide"></form></div>
+<form method="post" id="ln-match">{csrf}<input type="hidden" name="action" value="match"><input type="hidden" name="tvg" id="ln-match-tvg"></form>
+<dialog class="g-dialog" id="ln-dlg" aria-labelledby="ln-dlg-title"><div class="guide-form"><div class="hero-head"><h2 id="ln-dlg-title">Match <span id="ln-dlg-name"></span></h2><button type="button" class="ghost" data-close aria-label="Close">&times;</button></div>
+<p class="hint mt0">Choose the channel of your guides that is this channel. Its programmes then go in the XMLTV export.</p>
+<input type="search" id="ln-dlg-q" placeholder="Search your guides' channels…" aria-label="Search your guides' channels">
+<div class="ln-gc" id="ln-gc">{gc_list}</div><p class="muted" id="ln-gc-none" hidden>No channel matches.</p>
+<div class="form-actions"><button class="ghost" form="ln-match" name="target" value="none">None of my guides has it</button><button type="button" class="ghost" data-close>Cancel</button></div></div></dialog>"#,
             n = chans.len(),
+            gc_list = guides
+                .iter()
+                .map(|g| format!(
+                    r#"<button class="ln-gc-item" form="ln-match" name="target" value="{v}" data-q="{q}"><strong>{name}</strong><span class="muted">{guide} · {id}</span></button>"#,
+                    v = esc(&format!("{}\t{}", g.guide_id, g.id)),
+                    q = esc(&format!("{} {} {}", g.name, g.id, g.guide).to_lowercase()),
+                    name = esc(&g.name),
+                    guide = esc(&g.guide),
+                    id = esc(&g.id),
+                ))
+                .collect::<String>(),
         )
     };
     let has_sd = sd_account(&s).is_some();
@@ -289,7 +339,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
     };
     let body = format!(
         r#"{tabs}<div class="set-panel-head"><h2>Local Lineup</h2><form method="post" class="inline">{csrf}<input type="hidden" name="action" value="refresh"><button class="secondary" title="Fetch the providers and channels again">Refresh</button></form></div>
-<p class="hint mt0">See the channels at a US zip code, how each is found in your guides, and export them as M3U and XMLTV.</p>
+<p class="hint ln-intro">See the channels at a US zip code, how each is found in your guides, and export them as M3U and XMLTV.</p>
 <div class="ln-steps"><form method="post" id="ln-find" class="card ln-step">{csrf}<input type="hidden" name="action" value="find"><h2>1 · Area</h2>
 <label for="ln-zip">Zip code</label><input type="text" id="ln-zip" name="zip" value="{zip}" inputmode="numeric" pattern="[0-9]{{5}}" maxlength="5" class="short" required>
 <label for="ln-km">Distance for antenna stations</label><select id="ln-km" name="km">{kms}</select>
@@ -353,6 +403,44 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Reque
                 app.flash(&ctx, "error", "Choose a provider.");
             } else if let Err(e) = save(&app, &[("lineup_provider", p)]) {
                 app.flash(&ctx, "error", format!("Could not save: {e}"));
+            }
+        }
+        "match" => {
+            // From a row: "tvg-id\ntarget"; from the dialog: tvg and target.
+            let pair = f.get("pair");
+            let (tvg, target) = match pair.split_once('\n') {
+                Some((a, b)) => (a.trim_end_matches('\r').to_string(), b.trim().to_string()),
+                None => (f.get("tvg"), f.get("target")),
+            };
+            let guides = guide_channels(&app);
+            let ok_target = target == "none" || target == "auto" || target.split_once('\t').is_some_and(|(g, c)| guides.iter().any(|x| x.guide_id.to_string() == g && x.id == c));
+            if tvg.is_empty() || tvg.len() > 100 || !ok_target {
+                app.flash(&ctx, "error", "That channel is no longer in your guides.");
+            } else {
+                let mut man = manual_matches(&s);
+                let msg = match target.as_str() {
+                    "auto" => {
+                        man.remove(&tvg);
+                        format!("{tvg}: back to the automatic match.")
+                    }
+                    "none" => {
+                        man.insert(tvg.clone(), target.clone());
+                        format!("{tvg}: marked as not in your guides.")
+                    }
+                    _ => {
+                        let name = target.split_once('\t').and_then(|(g, c)| guides.iter().find(|x| x.guide_id.to_string() == g && x.id == c)).map(|x| format!("{} · {}", x.guide, x.name)).unwrap_or_default();
+                        man.insert(tvg.clone(), target.clone());
+                        format!("{tvg} is matched to {name}.")
+                    }
+                };
+                if man.len() > 2000 {
+                    app.flash(&ctx, "error", "Too many matches saved.");
+                } else {
+                    match save(&app, &[("lineup_matches", serde_json::to_string(&man).unwrap_or_default())]) {
+                        Ok(()) => app.flash(&ctx, "ok", msg),
+                        Err(e) => app.flash(&ctx, "error", format!("Could not save: {e}")),
+                    }
+                }
             }
         }
         "keep" => {
@@ -436,11 +524,12 @@ async fn chosen(app: &Shared) -> Vec<(Chan, Option<Match>)> {
     let c = choice(&s);
     let (chans, _) = channels(app, &s, &c).await;
     let guides = guide_channels(app);
+    let man = manual_matches(&s);
     chans
         .into_iter()
         .filter(|ch| !c.skip.contains(&ch.tvg_id))
         .map(|ch| {
-            let m = lineup::match_channel(&ch, &guides);
+            let m = find_match(&ch, &guides, &man);
             (ch, m)
         })
         .collect()

@@ -65,6 +65,38 @@
     });
   }
 
+  // Match a channel by hand: a list of your guides' channels to choose from.
+  var dlg = document.getElementById('ln-dlg');
+  if (dlg) {
+    var dq = document.getElementById('ln-dlg-q'), items = dlg.querySelectorAll('.ln-gc-item'), gnone = document.getElementById('ln-gc-none');
+    var filterItems = function () {
+      var words = dq.value.trim().toLowerCase().split(/\s+/), any = false;
+      for (var i = 0; i < items.length; i++) {
+        var hit = true;
+        for (var w = 0; w < words.length; w++) if (words[w] && items[i].dataset.q.indexOf(words[w]) < 0) hit = false;
+        items[i].hidden = !hit;
+        any = any || hit;
+      }
+      gnone.hidden = any;
+    };
+    dq.addEventListener('input', filterItems);
+    dq.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-match]');
+      if (!b) return;
+      document.getElementById('ln-match-tvg').value = b.dataset.match;
+      document.getElementById('ln-dlg-name').textContent = b.dataset.name;
+      // Start with the channel's own name as the search.
+      dq.value = b.dataset.name.replace(/-(TV|DT|LD|CD|LP)$/i, '');
+      filterItems();
+      if (!gnone.hidden) { dq.value = ''; filterItems(); }
+      if (dlg.showModal) { dlg.showModal(); } else { dlg.setAttribute('open', ''); }
+      dq.select();
+    });
+    var closers = dlg.querySelectorAll('[data-close]');
+    for (var c = 0; c < closers.length; c++) closers[c].addEventListener('click', function () { dlg.close(); });
+  }
+
   var busy = function (id, text) {
     var f = document.getElementById(id);
     if (f) f.addEventListener('submit', function () { var b = f.querySelector('.form-actions button'); b.disabled = true; b.textContent = text; });

@@ -1,7 +1,8 @@
 [package]
 name = "epg-loader"
-version = "0.15.2"
+version = "0.15.3"
 edition = "2021"
+license = "GPL-3.0-or-later"
 description = "Enriches an XMLTV guide with channel logos, TMDB posters, ratings and categories for Emby"
 publish = false
 # File::try_lock (used for build.lock) needs Rust 1.89 or newer.

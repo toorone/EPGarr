@@ -4,6 +4,27 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.3 — 2026-12-09: match channels by hand, license
+
+### Added
+- Local Lineup: **match channels by hand**. **Confirm** a fuzzy match, or
+  **Match…** / **Change** to choose the right channel from a searchable list
+  of your guides' channels (or "None of my guides has it"); **Undo** goes back
+  to the automatic match. Your matches show as **Matched by you**, count as
+  found and are used by the XMLTV export.
+- EPGarr is now licensed under the **GNU GPL, version 3 or later** (the
+  LICENSE file). You may use, change and share it; changed versions that are
+  shared must stay open source under the same license.
+
+### Changed
+- Local Lineup: tidier spacing; the Area and Provider cards are the same
+  height with their buttons at the bottom, and each row's match and buttons
+  are lined up.
+
+### Fixed
+- Fuzzy matches only compare whole words: KELO-TV was matched to
+  Nickelodeon.
+
 ## 0.15.2 — 2026-12-09: menu, Local Lineup and Settings tidied up
 
 ### Changed

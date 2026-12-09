@@ -862,6 +862,8 @@ pub struct Match {
     pub pos: i64,
     pub channel_id: String,
     pub channel_name: String,
+    /// Chosen or confirmed by the user, not worked out.
+    pub by_you: bool,
 }
 
 /// A channel of one of the guides.
@@ -882,6 +884,16 @@ fn words(s: &str) -> Vec<String> {
 fn core_name(s: &str) -> String {
     let skip = ["hd", "east", "west", "us", "usa", "channel", "network", "tv", "the", "pacific", "feed"];
     words(s).into_iter().filter(|w| !skip.contains(&w.as_str())).collect::<Vec<_>>().join("")
+}
+
+fn core_words(s: &str) -> Vec<String> {
+    let skip = ["hd", "east", "west", "us", "usa", "channel", "network", "tv", "the", "pacific", "feed"];
+    words(s).into_iter().filter(|w| !skip.contains(&w.as_str())).collect()
+}
+
+/// Whether `needle`'s words appear one after the other in `hay`.
+fn contains_run(hay: &[String], needle: &[String]) -> bool {
+    !needle.is_empty() && needle.len() <= hay.len() && hay.windows(needle.len()).any(|w| w == needle)
 }
 
 /// How a lineup channel is found in the guides: by its id, call sign or station id
@@ -905,12 +917,14 @@ pub fn match_channel(c: &Chan, guides: &[GuideChan]) -> Option<Match> {
     let fuzzy = |g: &GuideChan| -> bool {
         let gw: Vec<String> = words(&g.name).into_iter().chain(words(&g.id)).collect();
         (base.len() >= 3 && base.starts_with(['w', 'k']) && gw.iter().any(|w| *w == base || (w.starts_with(&base) && w.len() <= base.len() + 2)))
-            || (cn.len() >= 4 && {
-                let gc = core_name(&g.name);
-                gc.len() >= 4 && (gc.contains(&cn) || cn.contains(&gc))
+            || (c.kind != Some(Kind::Ota) && cn.len() >= 4 && {
+                // Whole words only: "KELO" is not in "Nickelodeon".
+                let gc = core_words(&g.name);
+                let cw = core_words(&c.name);
+                !gc.is_empty() && (contains_run(&gc, &cw) || contains_run(&cw, &gc))
             })
     };
-    let pick = |g: &GuideChan, status| Match { status, guide_id: g.guide_id, guide: g.guide.clone(), pos: g.pos, channel_id: g.id.clone(), channel_name: g.name.clone() };
+    let pick = |g: &GuideChan, status| Match { status, guide_id: g.guide_id, guide: g.guide.clone(), pos: g.pos, channel_id: g.id.clone(), channel_name: g.name.clone(), by_you: false };
     guides.iter().find(|g| exact(g)).map(|g| pick(g, Status::Found)).or_else(|| guides.iter().find(|g| fuzzy(g)).map(|g| pick(g, Status::Fuzzy)))
 }
 
@@ -950,6 +964,17 @@ pub fn m3u(chans: &[Chan], template: &str, guide_url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fuzzy_needs_whole_words() {
+        let g = |id: &str, name: &str| GuideChan { guide_id: 1, guide: "G".into(), pos: 0, id: id.into(), name: name.into() };
+        let kelo = Chan { kind: Some(Kind::Ota), name: "KELO-TV".into(), callsign: "KELO-TV".into(), tvg_id: "KELOTV.us".into(), ..Default::default() };
+        assert!(match_channel(&kelo, &[g("Nickelodeon.us", "US - NICKELODEON")]).is_none());
+        assert_eq!(match_channel(&kelo, &[g("x", "US - CBS KELO Sioux Falls SD")]).map(|m| m.status), Some(Status::Fuzzy));
+        let food = Chan { kind: Some(Kind::National), name: "Food Network".into(), tvg_id: "FoodNetwork.us".into(), ..Default::default() };
+        assert!(match_channel(&food, &[g("food.us", "US - Food Network HD")]).is_some());
+        assert!(match_channel(&food, &[g("seafood.us", "Seafood TV")]).is_none());
+    }
+
     use super::*;
 
     #[test]
