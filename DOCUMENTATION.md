@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.8**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.9**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.8`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.9`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -241,10 +241,11 @@ PNG, JPEG, WebP or GIF, up to 2 MB, 32 to 4096 pixels a side; SVG is not accepte
 
 - **Background lookups** (top): what they are doing, **Start** and **Pause**, progress in titles with an estimate of the time left, and below it the progress of TheSportsDB matches. Paused lookups stay paused until you press Start.
 - **Cards**: titles in the TMDB cache, matched, not found; series found on TVmaze; matches found on TheSportsDB; titles still to look up; titles skipped (news, sports, filler).
-- **Found by service**: for your sources, TMDB, TVmaze, TheSportsDB, IMDb and your own matches:
+- **Found by service**: for your sources, TMDB, TVmaze, TheSportsDB, IMDb, **Schedules Direct** (when a guide is made from it) and your own matches:
   - on the left, titles asked, found, not found and waiting;
   - on the right, how many programmes got a poster, age rating, star rating or description from it, as of each guide's last build (guides that are on). A "–" means it does not apply, or that a guide has not been built since 0.13.4.
   - Below, the titles themselves, per service, **Found** or **Not found**, with a filter. The first 60 are shown.
+  - Schedules Direct is a guide source, not a service titles are looked up on, so its row counts the guides made from it (on): **Titles** are the titles in them, **Found** those it sent a description for, and on the right the programmes with its artwork, an age rating and a description. Its list shows the titles with their artwork.
 - **Recently looked up**: the latest 20 TMDB lookups.
 - **Guide build**: **Build all guides now**, or **Cancel** while something runs; and for each guide its status, last update, channels and **Build now**. Cancelling keeps the previous guide files and everything looked up so far.
 - **Log**: the end of EPGarr's log, live, in colour: errors red, warnings orange (also cancelled and slowed-down lookups), finished steps green, starts blue, the heading of each guide's build bold white; the time is grey, the guide's name purple and service names blue.
@@ -290,9 +291,13 @@ A new name means a new address. The form warns you before saving. The old addres
 
 ### Local Lineup
 
-Guides › **Local Lineup** (admins). Enter a US zip code and see the channels you can get there, how each is found in your guides, and an M3U and XMLTV for them. The page goes in three steps.
+Guides › **Local Lineup** (admins). Enter a US zip code and see the channels you can get there, how each is found in your guides, and an M3U and XMLTV for them.
 
-**1 · Area**
+**Lineup tabs.** The page has a numbered tab per lineup, as many as a Schedules Direct account may hold (EPGarr asks the account, so an account allowed 6 shows 6; without an account there are 4). Each tab is a lineup of its own, with its own zip code, provider, ticks, numbers, matches and exports (e.g. your antenna at home in tab 1 and your cable provider in tab 2). A tab shows its provider and zip code, or Empty. **Clear this lineup** (under the provider list) empties a tab.
+
+**Area and provider** is folded into one line once a tab is set up (e.g. `57104 · Over the air · 50 miles · national networks`); **Change** opens it. It is open while the tab has no zip code or no channels.
+
+**Area**
 
 | Field | Meaning |
 |---|---|
@@ -302,9 +307,9 @@ Guides › **Local Lineup** (admins). Enter a US zip code and see the channels y
 
 **Find providers** saves these and lists the providers there.
 
-**2 · Provider**: **Over the air**, the **Schedules Direct** lineups at the zip code and in your account (with an account, see below; those in your account are marked), and each **Gracenote-ID file** in `data/sources`. Without a Schedules Direct account the list has only Over the air (and your Gracenote-ID files): cable and satellite lineups are owned by Gracenote, and there is no free source EPGarr may use for them, so the page links to Schedules Direct, which sells them for personal use. Type in **Search providers** to narrow the list (e.g. `comcast`, `satellite`, `antenna`), choose one and press **Show channels**.
+**Provider**: **Over the air**, the **Schedules Direct** lineups at the zip code and in your account (with an account, see below; those in your account are marked), and each **Gracenote-ID file** in `data/sources`. Without a Schedules Direct account the list has only Over the air (and your Gracenote-ID files): cable and satellite lineups are owned by Gracenote, and there is no free source EPGarr may use for them, so the page links to Schedules Direct, which sells them for personal use. Type in **Search providers** to narrow the list (e.g. `comcast`, `satellite`, `antenna`), choose one and press **Show channels**.
 
-**3 · Channels**: the totals (channels, found, fuzzy, not found), a search box and **All / Found / Fuzzy / Not found** to narrow the table, and the table itself. Changes in the table are saved at once, without reloading the page: ticks, your channel numbers and your matches.
+**Channels**: the totals (channels, found, fuzzy, not found), a search box and **All / Found / Fuzzy / Not found** to narrow the table, and the table itself. Changes in the table are saved at once, without reloading the page: ticks, your channel numbers and your matches.
 
 **Your own channel numbers.** Click a number in the **No.** column (or the dash where there is none, e.g. the national networks) and type your own: digits, dots or dashes, up to 10, e.g. `9.1` or `202`. It is saved when you press Enter or leave the box, shows in blue, and is used in the M3U (`tvg-chno`, and `{number}` in the stream address) and the XMLTV. Empty the box to go back to the lineup's number.
 
@@ -340,12 +345,12 @@ Your matches are used by the XMLTV export, and kept when the lineup is fetched a
 
 **Exports** (head of the list; they have the ticked channels):
 
-- **Export M3U**: `lineup.m3u`, one entry per channel with `tvg-id`, `tvg-chno`, `tvg-name`, a logo (from the matched guide channel if the lineup has none), `tvc-guide-stationid` if known, and `group-title` Local, National, Provider or File. The stream address is made from **Stream address for the M3U** in Settings › Lineups (default `http://hdhomerun.local:5004/auto/v{number}`, for an HDHomeRun). Channels from a Gracenote-ID file keep their own address. Channels without a number are left out when the address needs `{number}`.
-- **Export XMLTV**: `lineup.xml`, the channels with these ids, and the programmes of those found in your guides (fuzzy matches too) from the TV Guide's data, as of the last build.
+- **Export M3U**: `lineup.m3u` (`lineup-2.m3u` for tab 2 and so on), one entry per channel with `tvg-id`, `tvg-chno`, `tvg-name`, a logo (from the matched guide channel if the lineup has none), `tvc-guide-stationid` if known, and `group-title` Local, National, Provider or File. The stream address is made from **Stream address for the M3U** in Settings › Lineups (default `http://hdhomerun.local:5004/auto/v{number}`, for an HDHomeRun). Channels from a Gracenote-ID file keep their own address. Channels without a number are left out when the address needs `{number}`.
+- **Export XMLTV**: `lineup.xml` (`lineup-2.xml` for tab 2), the channels with these ids, and the programmes of those found in your guides (fuzzy matches too) from the TV Guide's data, as of the last build.
 
 **Make a guide** (for a Schedules Direct lineup in your account, or a Gracenote-ID file) adds a guide on XML Guides whose source is that lineup; press **Build now** there.
 
-What is saved: the zip code, distance, provider, the national-networks box, the channels you unticked, your numbers and your matches. EPGarr keeps no lineup database of its own: lineups are fetched when the page is shown.
+What is saved, for each tab: the zip code, distance, provider, the national-networks box, the channels you unticked, your numbers and your matches (tab 1 as `lineup_zip` and so on, tab 2 as `lineup_zip_2`; all are in backups). EPGarr keeps no lineup database of its own: lineups are fetched when the page is shown.
 
 ### Guides from Schedules Direct and Gracenote IDs
 

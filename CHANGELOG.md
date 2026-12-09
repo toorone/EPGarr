@@ -4,6 +4,25 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.9 — 2026-12-09: lineup tabs, Schedules Direct in Activity
+
+### Added
+- Local Lineup: **a tab per lineup**, as many as your Schedules Direct
+  account may hold (it says how many; 4 without an account). Each tab has its
+  own zip code, provider, ticks, numbers, matches and exports, and shows its
+  provider and zip code. **Clear this lineup** empties a tab. Your current
+  lineup is tab 1.
+- Activity › Found by service: a **Schedules Direct** row (titles in the
+  guides made from it, and how many programmes got artwork, an age rating and
+  a description from it) and a Schedules Direct tab with those titles.
+
+### Changed
+- Local Lineup is tidier: once a tab is set up, Area and Provider fold into
+  one line (zip code · provider · distance) with **Change** to open them.
+
+### Fixed
+- Restoring a backup kept no matches or channel numbers from Local Lineup.
+
 ## 0.15.8 — 2026-12-09: Schedules Direct details in the TV Guide and the guide files
 
 ### Added

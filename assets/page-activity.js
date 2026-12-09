@@ -131,7 +131,7 @@
         if (body.dataset.sig === sig) return;
         body.dataset.sig = sig;
         body.textContent = '';
-        s.rows.forEach(function (r) {
+        s.rows.filter(Boolean).forEach(function (r) {
           var tr = document.createElement('tr');
           cell(tr, r.name, '').style.fontWeight = '600';
           cell(tr, r.asked);
@@ -168,7 +168,11 @@
           })
           .catch(function () { if (no === sv.no) $('sv-msg').textContent = 'The list could not be loaded.'; });
       }
-      [['tmdb', 'TMDB'], ['tvmaze', 'TVmaze'], ['sportsdb', 'TheSportsDB'], ['imdb', 'IMDb'], ['hand', 'Set by you']].forEach(function (t, i) {
+      var svTabs = [['tmdb', 'TMDB'], ['tvmaze', 'TVmaze'], ['sportsdb', 'TheSportsDB'], ['imdb', 'IMDb']];
+      // Schedules Direct: only with a guide made from it.
+      if (data && data.services && (data.services.rows || []).some(function (r) { return r && r.id === 'sd'; })) svTabs.push(['sd', 'Schedules Direct']);
+      svTabs.push(['hand', 'Set by you']);
+      svTabs.forEach(function (t, i) {
         var b = document.createElement('button');
         b.type = 'button';
         b.textContent = t[1];

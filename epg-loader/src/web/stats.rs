@@ -120,6 +120,13 @@ fn count(conn: &Connection) -> Value {
         })
     };
     let src = |k: &str| complete.then(|| n(k));
+    // Schedules Direct: the programmes of the guides made from it (its details come in the guide itself).
+    let sd_where = "FROM guide_programmes p JOIN guides g ON g.id = p.guide_id AND g.enabled = 1 AND (g.source_url LIKE 'sd:%' OR g.source_url LIKE 'gn:%')";
+    let sd_titles = three(conn, &format!("SELECT COUNT(*), SUM(d), SUM(1 - d) FROM (SELECT p.title, MAX(p.descr IS NOT NULL) AS d {sd_where} GROUP BY p.title)"));
+    let sd_n = |cond: &str| conn.query_row(&format!("SELECT COUNT(*) {sd_where} WHERE {cond}"), [], |r| r.get::<_, i64>(0)).unwrap_or(0);
+    let sd_row = (sd_titles.0 > 0).then(|| {
+        row("sd", "Schedules Direct", Some(sd_titles), Some(sd_n("p.icon LIKE '%/sdart/%'")), Some(sd_n("p.rating IS NOT NULL")), None, Some(sd_n("p.descr IS NOT NULL")))
+    });
     json!({
         "programmes": n("programmes"),
         "complete": complete,
@@ -131,6 +138,7 @@ fn count(conn: &Connection) -> Value {
             row("tvmaze", "TVmaze", Some(tvmaze), Some(n("posters_from_tvmaze")), None, None, src("descs_from_tvmaze")),
             row("sportsdb", "TheSportsDB", Some(sports), Some(n("posters_from_sportsdb")), None, None, None),
             row("imdb", "IMDb", Some(imdb), None, None, Some(n("imdb_ratings_added")), None),
+            sd_row.unwrap_or(Value::Null),
             row("hand", "Set by you", Some((hand_total, hand_total, 0)), src("posters_by_hand"), src("ratings_by_hand"), None, src("descs_by_hand")),
         ],
     })
@@ -174,6 +182,11 @@ fn list(conn: &Connection, service: &str, found: bool, q: &str) -> anyhow::Resul
             if found { "r.tconst IS NOT NULL" } else { "r.tconst IS NULL" }
         ),
         "hand" => format!("SELECT title, name, poster_path AS poster, service AS note FROM tmdb_manual WHERE {f} = 1"),
+        "sd" => format!(
+            "SELECT p.title AS title, p.title AS name, MAX(p.icon) AS poster, '' AS note
+             FROM guide_programmes p JOIN guides g ON g.id = p.guide_id AND g.enabled = 1 AND (g.source_url LIKE 'sd:%' OR g.source_url LIKE 'gn:%')
+             GROUP BY p.title HAVING MAX(p.descr IS NOT NULL) = {f}"
+        ),
         _ => format!(
             "SELECT t.query AS title, CASE WHEN c.found = 1 THEN c.name ELSE t.query END AS name, c.poster_path AS poster, CASE WHEN c.found = 1 THEN c.media_type ELSE '' END AS note
              FROM (SELECT w.cache_key, MIN(w.query) AS query FROM tmdb_wanted w JOIN guides g ON g.id = w.guide_id AND g.enabled = 1
@@ -192,7 +205,7 @@ fn list(conn: &Connection, service: &str, found: bool, q: &str) -> anyhow::Resul
             Ok(json!({
                 "title": r.get::<_, String>(0)?,
                 "name": r.get::<_, String>(1)?,
-                "poster": info.poster_url().map(|u| u.replace("/t/p/w500/", "/t/p/w185/")),
+                "poster": if service == "sd" { info.poster_path.clone().filter(|p| crate::source::is_web_link(p)) } else { info.poster_url().map(|u| u.replace("/t/p/w500/", "/t/p/w185/")) },
                 "note": match (service, note.as_str()) {
                     ("hand", s) => super::identify::service_name(s).to_string(),
                     (_, "movie") => "Movie".to_string(),

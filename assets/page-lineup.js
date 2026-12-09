@@ -78,6 +78,7 @@
   function send(fields, done) {
     var fd = new FormData();
     fd.append('csrf', csrfOf());
+    fd.append('tab', (form && form.dataset.tab) || '1');
     for (var k in fields) {
       if (Array.isArray(fields[k])) fields[k].forEach(function (v) { fd.append(k, v); });
       else fd.append(k, fields[k]);

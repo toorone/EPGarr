@@ -512,6 +512,12 @@ impl Sd {
     }
 
     /// The lineups in the account.
+    /// How many lineups the account may hold (from its status).
+    pub async fn max_lineups(&self) -> Option<usize> {
+        let v = self.get("status").await.ok()?;
+        v["account"]["maxLineups"].as_u64().map(|n| n as usize)
+    }
+
     pub async fn account_lineups(&self) -> Result<Vec<SdLineup>> {
         let v = self.get("lineups").await.or_else(|e| if e.to_string().contains("4102") { Ok(json!({ "lineups": [] })) } else { Err(e) })?;
         Ok(v["lineups"]

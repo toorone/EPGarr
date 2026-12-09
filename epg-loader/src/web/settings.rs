@@ -322,6 +322,12 @@ fn clean_backup(d: &mut Value, data_dir: &std::path::Path) -> usize {
 
 /// May this setting have this value?
 fn setting_ok(key: &str, value: &str) -> bool {
+    // The other Local Lineup tabs: lineup_zip_2 and so on, checked like lineup_zip.
+    if let Some((base, n)) = key.rsplit_once('_') {
+        if base.starts_with("lineup_") && base != "lineup_stream" && n.parse::<u32>().is_ok_and(|n| (2..=10).contains(&n)) {
+            return setting_ok(base, value);
+        }
+    }
     match key {
         "tmdb_api_key" => value.is_empty() || valid_key(value),
         "language" => choices::is_language(value),
@@ -339,6 +345,7 @@ fn setting_ok(key: &str, value: &str) -> bool {
         "lineup_radius" => value.parse::<u32>().is_ok_and(|n| (10..=200).contains(&n)),
         "lineup_national" => ["0", "1"].contains(&value),
         "lineup_provider" | "lineup_skip" => value.len() <= 20_000 && !value.chars().any(char::is_control),
+        "lineup_matches" | "lineup_numbers" => value.len() <= 300_000 && serde_json::from_str::<HashMap<String, String>>(value).is_ok(),
         "sportsdb_key" => value.len() <= 64 && value.bytes().all(|c| c.is_ascii_alphanumeric()),
         "settings_saved_at" => value.len() <= 20 && value.bytes().all(|c| c.is_ascii_digit()),
         // Nothing else is set on the pages (e.g. addresses the program fetches lists from).
