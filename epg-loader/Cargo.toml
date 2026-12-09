@@ -38,7 +38,7 @@ getrandom = "0.2"
 sha1 = "0.10"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
-rsa = { version = "0.9", default-features = false, features = ["std"] }
+rsa = { version = "0.10", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 # One log for everything (see web/logfile.rs).
