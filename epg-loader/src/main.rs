@@ -590,6 +590,10 @@ impl Target {
 fn guide_config(cfg: &Config, g: &db::Guide) -> Config {
     let mut c = cfg.clone();
     c.source_url = g.source_url.trim().to_string();
+    // Schedules Direct sends its own artwork, ratings and descriptions: the services only fill the gaps.
+    if source::is_sd_source(&c.source_url) {
+        c.replace_source = false;
+    }
     c.days = g.days.filter(|&d| d > 0);
     if let Some(h) = g.refresh_hours.filter(|h| h.is_finite() && *h > 0.0) {
         c.refresh_hours = h;

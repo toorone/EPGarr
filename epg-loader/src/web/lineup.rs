@@ -751,7 +751,7 @@ pub async fn export_m3u(State(app): State<Shared>, headers: HeaderMap, Query(q):
     }
     let s = settings(&app);
     let template = s.get("lineup_stream").cloned().filter(|t| !t.is_empty()).unwrap_or_else(|| lineup::DEFAULT_STREAM.into());
-    let base = super::base_url(&headers);
+    let base = super::public_url(&headers);
     let tab = tab_of(q.get("tab").map_or("1", String::as_str));
     let chans: Vec<Chan> = chosen(&app, tab)
         .await
@@ -813,7 +813,7 @@ pub async fn export_xml(State(app): State<Shared>, headers: HeaderMap, Query(q):
     if !ctx.admin {
         return auth::login_page(&app, &ctx, "lineup");
     }
-    let base = super::base_url(&headers);
+    let base = super::public_url(&headers);
     let tab = tab_of(q.get("tab").map_or("1", String::as_str));
     let list = chosen(&app, tab).await;
     let mut x = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"EPGarr\">\n");

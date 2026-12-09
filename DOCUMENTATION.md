@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.9**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.10**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.9`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.10`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -111,9 +111,9 @@ Image tags: `latest` is the newest release, and every release has its number, e.
 
 1. **Create your account.** The first person to open the pages makes the first account, an admin. Do this right after installing.
 2. **Get started** then shows on the Dashboard with three steps. It stays until there is a guide and the key step is done:
-   1. **Add your first guide**: see [Guides](#9-guides-xml-guides-and-local-lineup).
-   2. **Keys for artwork and info** (optional): a TMDB key (free) and, if you have one, your own TheSportsDB key. Each field has a button to the site where you get it. **Skip** ends this step; keys can be added later in Settings › Artwork & info.
-   3. **Build it and add it to your media server.**
+   1. **Add your first guide**: an XMLTV source (**Add a guide**), or your local channels (**Local Lineup**: zip code, provider, **Make a guide**; cable and satellite need a Schedules Direct account). See [Guides](#9-guides-xml-guides-and-local-lineup).
+   2. **Keys for artwork and info** (optional; guides from Schedules Direct already have descriptions, cast and artwork): a TMDB key (free) and, if you have one, your own TheSportsDB key. Each field has a button to the site where you get it. **Skip** ends this step; keys can be added later in Settings › Artwork & info.
+   3. **Build it and add it to your media server.** If your media server reaches EPGarr at another address than your browser does, set it in Settings › Advanced › Address.
 3. Press **Build now** on the guide's card in Guides › XML Guides. Follow it on the Activity page.
 
 Without a TMDB key a guide still gets channel logos, TVmaze, TheSportsDB and categories. IMDb star ratings need a match from TMDB (or one you made yourself).
@@ -358,7 +358,7 @@ A guide whose source is `sd:<lineup id>` (e.g. `sd:USA-IL57303-X`) or `gn:<file 
 
 What it has: title, episode title, description, **cast and crew** (`<credits>`: director, actors with their characters, writers, producers, hosts, guests), genres plus Movie, Series or Sports, the date (the year of a film, the original air date of an episode), **season/episode numbers** (`xmltv_ns`, first, so media servers and the TV Guide use them) and `dd_progid`, New, Live, Premiere and Repeat (with the original air date in `<previously-shown>`), HD or 4K, subtitles, US TV and film ratings, and the show's or film's **artwork** (`<icon>`). Channel ids are call-sign style (`WGNTV.us`), with the channel number and the station's logo.
 
-**Artwork.** Schedules Direct's pictures need your account to download, so media servers cannot fetch them themselves. EPGarr downloads one picture per show or film (a landscape picture for shows, a poster for films) into `data/sdart` and links it in the guide as `<address>/sdart/<file>`, which media servers can open without a login. `<address>` is the address you last opened EPGarr's pages at as an admin (e.g. `http://192.168.1.20:8080`), so open EPGarr at the address your media server uses at least once; until then the guide is built without artwork. Pictures are kept and used again: a build downloads at most 300 new ones, because Schedules Direct limits picture downloads a day (when the limit is reached the rest come with a later build).
+**Artwork.** Schedules Direct's pictures need your account to download, so media servers cannot fetch them themselves. EPGarr downloads one picture per show or film (a landscape picture for shows, a poster for films) into `data/sdart` and links it in the guide as `<address>/sdart/<file>`, which media servers can open without a login. `<address>` is **EPGarr's address for media servers** (Settings › Advanced › Address), or, when that is empty, the address you last opened EPGarr's pages at as an admin; until there is one the guide is built without artwork. Schedules Direct guides keep their own artwork, age ratings and descriptions even with **Look up every programme…** on: TMDB, TVmaze and TheSportsDB only fill in what Schedules Direct has not sent. Pictures are kept and used again: a build downloads at most 300 new ones, because Schedules Direct limits picture downloads a day (when the limit is reached the rest come with a later build).
 
 A Gracenote-ID guide needs a Schedules Direct account too: Schedules Direct is where the programmes for those ids come from.
 
@@ -375,7 +375,7 @@ The sections are tabs across the top: Artwork & info, Channel logos, Lineups, Us
 | Language | English (United States) | For titles and descriptions from TMDB |
 | Rating country | United States | Whose age ratings to use |
 | Keep looking up titles and sports matches in the background until all are done | on | See [Background lookups](#14-background-lookups) |
-| Look up every programme and use what the services find, even when the source has its own poster or rating | on | Off: only what the source is missing is filled in. The source's own descriptions and categories are always kept. |
+| Look up every programme and use what the services find, even when the source has its own poster or rating | on | Off: only what the source is missing is filled in. The source's own descriptions and categories are always kept. Guides from Schedules Direct always keep their own (as if off). |
 | Add IMDb star ratings | on | e.g. 7.8/10, for titles with at least 50 votes. IMDb data is for personal, non-commercial use. |
 | Use TVmaze | on | For series TMDB has no match or no poster for |
 | Use TheSportsDB | on | Posters for sports matches |
@@ -411,6 +411,7 @@ See [Backups and restoring](#16-backups-and-restoring).
 
 - **Program**: version and database version. **Check now** asks GitHub for the newest release at once. **Check GitHub for new versions** does so every hour and when someone logs in; only the version number is fetched.
 - **System checks**: program, scheduler, data volume, and the result of the last connection tests.
+- **Address**: **EPGarr's address for media servers**, e.g. `http://192.168.1.20:8080` (http or https, a name or IP address, a port and a path if needed; no `/` at the end). Guide addresses on the pages, logos you set and Schedules Direct artwork are linked with it. Empty (the default): the address the page is open at is used, and for artwork built on the schedule the address an admin last opened EPGarr at (the hint shows it). Set it when you open EPGarr at another address than your media server does (e.g. as `localhost`, or through a proxy). Logos set before the change keep their old address until set again.
 - **Schedule**: **Rebuild guides every (hours)**, 12 by default, 0.5 to 168, for guides without a time of their own.
 - **Allow LAN sources**: off by default. Off, sources are only downloaded from the internet: addresses of your own network or this server are refused, however they are written, also when a name or a redirect leads there. Turn it on if a source is a device at home. Restoring a backup never turns it on.
 - **Folders in the container**.

@@ -171,7 +171,7 @@ fn render(app: &Shared, ctx: &Ctx, headers: &HeaderMap, guides: &[db::Guide], op
             toggle = if g.enabled { "Turn off" } else { "Turn on" },
         ));
     }
-    let base = format!("{}/guides/", super::base_url(headers));
+    let base = format!("{}/guides/", super::public_url(headers));
     let globals = page_data(&json!({ "EPG_GUIDE_BASE": base, "EPG_OPEN_GUIDE": open.unwrap_or(serde_json::Value::Null) }));
     format!(
         r#"<dialog class="g-dialog" id="g-dialog" aria-labelledby="g-title"><form method="post" class="guide-form" id="g-form" autocomplete="off"><div class="hero-head"><h2 id="g-title">Add a guide</h2><button type="button" class="ghost" data-close aria-label="Close">&times;</button></div>{csrf}<input type="hidden" name="action" value="save_guide"><input type="hidden" name="id" id="g-id" value="0"><label for="g-name">Name</label><input type="text" id="g-name" name="name" maxlength="60" required><p class="hint" id="g-addr">Its address is made from the name, e.g. guides/us-locals.xml.</p><span class="field-label">XMLTV source</span><div class="logo-tabs src-tabs" role="tablist" aria-label="Where the guide comes from"><button type="button" role="tab" class="on" aria-selected="true" data-src-tab="own">Source address</button><button type="button" role="tab" aria-selected="false" data-src-tab="public">Public guides</button></div><div class="src-pane" data-src-pane="own"><label for="g-src" class="sr-only">XMLTV source URL</label><div class="url-box"><input type="text" id="g-src" name="source_url" placeholder="https://example.com/guide.xml.gz" required><button type="button" class="secondary" id="g-test">Test source</button></div><p class="hint" id="g-test-out">Plain or gzipped XMLTV, or a file in /data/sources.</p></div><div class="src-pane g-presets-box" data-src-pane="public" hidden><p class="hint mt0">Free guides from public sites, or the lineups in your Schedules Direct account. Choose a site, find your country, region or lineup, and click it: its address is filled in for you.</p><div class="tm-kind" id="g-prov" role="group" aria-label="Guide site"></div><input type="text" id="g-pfilter" placeholder="Filter, e.g. United States" autocomplete="off"><div class="g-plist" id="g-plist" role="listbox" aria-label="Public guides"></div><p class="hint" id="g-pmsg"></p></div><div class="row"><div><label for="g-days">Days to keep</label><input type="number" id="g-days" name="days" min="0" max="60" placeholder="all"><p class="hint">Empty or 0 keeps everything.</p></div><div><label for="g-hours">Rebuild every (hours)</label><input type="number" id="g-hours" name="refresh_hours" min="0.5" max="168" step="0.5" placeholder="{dh} (default)"><p class="hint">Empty uses the default.</p></div><div><label for="g-lc">Logo country</label><select id="g-lc" name="logo_country">{lc}</select><p class="hint">For channels without a country.</p></div></div><label class="check"><input type="checkbox" name="enabled" id="g-enabled" value="1" checked> Build this guide on the schedule</label><div class="form-actions"><button>Save guide</button><button type="button" class="ghost" data-close>Cancel</button></div></form></dialog><div class="guide-list" data-live-order>{cards}</div>{sig}{globals}<script src="assets/page-guides.js?v={v}"></script>"#,
@@ -378,7 +378,7 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: axum:
                             return redirect(&ctx, "./");
                         }
                         match r {
-                            Ok(_) => app.flash(&ctx, "ok", format!("Guide \"{}\" added. Press Build now to create it; its address is {}/guides/{slug}.xml", i.name, super::base_url(&headers))),
+                            Ok(_) => app.flash(&ctx, "ok", format!("Guide \"{}\" added. Press Build now to create it; its address is {}/guides/{slug}.xml", i.name, super::public_url(&headers))),
                             Err(e) => app.flash(&ctx, "error", format!("Could not save the guide: {e}")),
                         }
                     } else if let Some(cur) = cur {
@@ -390,7 +390,7 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: axum:
                         match r {
                             Ok(_) => {
                                 if slug != cur.slug {
-                                    app.flash(&ctx, "warn", format!("The address of \"{}\" changes to {}/guides/{slug}.xml with its next build. Update it in your media server; the old file is removed after that build.", i.name, super::base_url(&headers)));
+                                    app.flash(&ctx, "warn", format!("The address of \"{}\" changes to {}/guides/{slug}.xml with its next build. Update it in your media server; the old file is removed after that build.", i.name, super::public_url(&headers)));
                                 }
                                 app.flash(&ctx, "ok", format!("Guide \"{}\" saved. It applies from the next build.", i.name));
                             }

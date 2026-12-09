@@ -77,7 +77,7 @@ pub fn default_hours(app: &App) -> f64 {
 
 /// Where a guide is served: (xml url, gz url).
 pub fn guide_urls(headers: &HeaderMap, g: &db::Guide) -> (String, String) {
-    let base = super::base_url(headers);
+    let base = super::public_url(headers);
     (format!("{base}/guides/{}.xml", g.slug), format!("{base}/guides/{}.xml.gz", g.slug))
 }
 

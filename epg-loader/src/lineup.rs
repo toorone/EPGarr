@@ -1014,9 +1014,9 @@ pub async fn build_sd_guide(src: &str, data_dir: &Path, out: &Path) -> Result<()
     want.sort();
     println!("Schedules Direct: downloading {} programmes", want.len());
     let progs = sd.programs(&want).await?;
-    let address = s.get("own_address").map_or("", |a| a.trim_end_matches('/'));
+    let address = s.get("public_address").filter(|a| !a.is_empty()).or(s.get("own_address")).map_or("", |a| a.trim_end_matches('/'));
     let art = if address.is_empty() {
-        println!("Schedules Direct: no artwork yet: open EPGarr's pages once as an admin, so it knows the address your media server reaches it at");
+        println!("Schedules Direct: no artwork yet: set EPGarr's address in Settings › Advanced (or open its pages once as an admin), so the guide can link the pictures");
         HashMap::new()
     } else {
         sd_artwork(&sd, &client, data_dir, address, &progs).await

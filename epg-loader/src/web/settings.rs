@@ -320,6 +320,16 @@ fn clean_backup(d: &mut Value, data_dir: &std::path::Path) -> usize {
     dropped
 }
 
+/// EPGarr's address for media servers: empty, or http(s)://host[:port][/path].
+fn address_ok(v: &str) -> bool {
+    v.is_empty()
+        || (v.len() <= 200
+            && (v.starts_with("http://") || v.starts_with("https://"))
+            && !v.ends_with('/')
+            && !v.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'<>\\{}|^`".contains(c))
+            && reqwest::Url::parse(v).is_ok_and(|u| u.host_str().is_some_and(|h| !h.is_empty()) && u.query().is_none() && u.fragment().is_none()))
+}
+
 /// May this setting have this value?
 fn setting_ok(key: &str, value: &str) -> bool {
     // The other Local Lineup tabs: lineup_zip_2 and so on, checked like lineup_zip.
@@ -341,6 +351,7 @@ fn setting_ok(key: &str, value: &str) -> bool {
         "sd_password" => value.is_empty() || (value.len() == 40 && value.bytes().all(|c| c.is_ascii_hexdigit())),
         "sd_days" => value.parse::<u32>().is_ok_and(|n| (1..=21).contains(&n)),
         "lineup_stream" => value.len() <= 300 && !value.chars().any(char::is_control),
+        "public_address" => address_ok(value),
         "lineup_zip" => value.is_empty() || (value.len() == 5 && value.bytes().all(|c| c.is_ascii_digit())),
         "lineup_radius" => value.parse::<u32>().is_ok_and(|n| (10..=200).contains(&n)),
         "lineup_national" => ["0", "1"].contains(&value),
@@ -430,6 +441,7 @@ fn backup_restore(app: &App, gz: &[u8]) -> String {
             }
         }
     }
+    super::forget_fixed_address();
     String::new()
 }
 
@@ -661,6 +673,10 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <label class="check"><input type="checkbox" name="update_check" value="1"{c_update}> Check GitHub for new versions</label>
 <p class="hint">Every hour and when someone logs in. When a newer version is out, the version at the bottom of the menu lights up. Only the version number is fetched; nothing is sent.</p>
 <details class="adv-checks" id="adv-checks"{open}><summary>System checks · <span class="{bad_cls}" data-live="chk-n">{bad_text}</span></summary><ul class="adv-check-list" data-live="chk">{check_items}</ul></details>
+<h3 class="adv-h">Address</h3>
+<label for="public_address">EPGarr's address for media servers</label>
+<input type="text" id="public_address" name="public_address" value="{public_address}" placeholder="{address_ph}" autocomplete="off" spellcheck="false">
+<p class="hint">The address your media server (Emby, Plex, Jellyfin) reaches EPGarr at, e.g. http://192.168.1.20:8080. Guide addresses, logos you set and Schedules Direct artwork are linked with it. Empty: the address this page is open at is used{detected}.</p>
 <h3 class="adv-h">Schedule</h3>
 <label for="refresh_hours">Rebuild guides every (hours)</label>
 <input type="number" id="refresh_hours" name="refresh_hours" min="0.5" max="168" step="0.5" value="{refresh_hours}" required class="short">
@@ -684,6 +700,9 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         sd_clear = if s.get("sd_password").is_some_and(|p| !p.is_empty()) { r#"<label class="check"><input type="checkbox" name="clear_sd" value="1"> Remove the saved account</label>"# } else { "" },
         sd_days = esc(&v("sd_days", "7")),
         lineup_stream = esc(&v("lineup_stream", crate::lineup::DEFAULT_STREAM)),
+        public_address = esc(&v("public_address", "")),
+        address_ph = esc(&super::base_url(&headers)),
+        detected = s.get("own_address").filter(|a| !a.is_empty()).map(|a| format!(" (last opened at {})", esc(a))).unwrap_or_default(),
         // Other settings were saved elsewhere: show those.
         sig = super::common::live_sig(s.iter().filter(|(k, _)| k.as_str() != "settings_saved_at").collect::<std::collections::BTreeMap<_, _>>()),
         key_ph = esc(&key_ph),
@@ -819,6 +838,11 @@ fn save_settings(app: &Shared, ctx: &Ctx, f: &Posted) -> Response {
         errors.push("The stream address for the M3U is too long.");
     }
     kv.push(("lineup_stream", if stream.is_empty() { crate::lineup::DEFAULT_STREAM.to_string() } else { stream }));
+    let addr = f.get("public_address").trim().trim_end_matches('/').to_string();
+    if !address_ok(&addr) {
+        errors.push("EPGarr's address should look like http://192.168.1.20:8080 (http or https, a name or IP address, and a port if needed).");
+    }
+    kv.push(("public_address", addr));
 
     if !errors.is_empty() {
         for e in errors {
@@ -839,6 +863,9 @@ fn save_settings(app: &Shared, ctx: &Ctx, f: &Posted) -> Response {
     })();
     match r {
         Ok(()) => {
+            if let Some((_, a)) = kv.iter().find(|(k, _)| *k == "public_address") {
+                super::set_fixed_address(a);
+            }
             prune_backups(app);
             // Old test results no longer apply: test the new settings.
             jobs::queue_check(app);
@@ -1055,6 +1082,17 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Reque
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn address_for_media_servers() {
+        for ok in ["", "http://192.168.1.20:8080", "https://epg.example.com", "http://nas.local:8080/epgarr"] {
+            assert!(address_ok(ok), "{ok}");
+        }
+        for bad in ["192.168.1.20:8080", "ftp://x", "http://x/", "http://a b", "http://x?y=1", "http://\"x\"", "javascript:alert(1)"] {
+            assert!(!address_ok(bad), "{bad}");
+        }
+        assert!(setting_ok("lineup_zip_3", "60614") && !setting_ok("lineup_zip_3", "abc") && !setting_ok("lineup_stream_2", "x"));
+    }
 
     #[test]
     fn old_daily_backups_go_the_others_stay() {

@@ -19,7 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-use super::{base_url, jobs, json, read_post, App, Ctx, Shared};
+use super::{jobs, json, read_post, App, Ctx, Shared};
 use crate::timeutil;
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
@@ -298,7 +298,7 @@ async fn handle(
     };
     let png = tokio::task::spawn_blocking(move || convert(&bytes)).await.map_err(|e| internal(e.into()))?.map_err(|e| (ok, e))?;
     let file = store(app, &channel, &png).map_err(|e| (ok, e))?;
-    let url = format!("{}/logos/custom/{file}?v={now}", base_url(headers));
+    let url = format!("{}/logos/custom/{file}?v={now}", super::public_url(headers));
     let r = (|| -> rusqlite::Result<()> {
         conn.execute(
             "INSERT INTO channel_overrides (channel_id, logo_url, group_name, updated_at) VALUES (?1, ?2, '', ?3)

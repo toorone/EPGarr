@@ -153,6 +153,7 @@ impl App {
             s.user = None;
         }
         let secure = headers.get("x-forwarded-proto").and_then(|h| h.to_str().ok()).is_some_and(|p| p.eq_ignore_ascii_case("https"));
+        load_fixed_address(&self.data_dir);
         if admin && !quiet {
             remember_address(&self.data_dir, headers);
         }
@@ -372,6 +373,37 @@ pub fn json(ctx: &Ctx, status: StatusCode, v: serde_json::Value) -> Response {
 }
 
 /// The site address as the visitor sees it ("http://host:8080"), for guide URLs.
+/// The address set in Settings › Advanced for media servers (`public_address`), if any.
+/// None until it is read from the settings.
+static FIXED_ADDRESS: Mutex<Option<String>> = Mutex::new(None);
+
+fn load_fixed_address(data_dir: &Path) {
+    if FIXED_ADDRESS.lock().unwrap().is_some() {
+        return;
+    }
+    let v = crate::db::open(data_dir).ok().and_then(|c| crate::db::settings(&c).ok()).and_then(|s| s.get("public_address").cloned()).unwrap_or_default();
+    *FIXED_ADDRESS.lock().unwrap() = Some(v);
+}
+
+/// After a restore: read it again from the settings.
+pub fn forget_fixed_address() {
+    *FIXED_ADDRESS.lock().unwrap() = None;
+}
+
+/// After Settings › Advanced is saved.
+pub fn set_fixed_address(v: &str) {
+    *FIXED_ADDRESS.lock().unwrap() = Some(v.trim_end_matches('/').to_string());
+}
+
+/// Where media servers reach EPGarr: the address set in Settings › Advanced, else
+/// the one this page was opened at. Used for guide, logo and artwork addresses.
+pub fn public_url(headers: &HeaderMap) -> String {
+    match FIXED_ADDRESS.lock().unwrap().as_deref() {
+        Some(a) if !a.is_empty() => a.to_string(),
+        _ => base_url(headers),
+    }
+}
+
 /// The address an admin last opened EPGarr at, kept in the settings as
 /// `own_address`: guide files built later (Schedules Direct artwork) link to it.
 fn remember_address(data_dir: &Path, headers: &HeaderMap) {

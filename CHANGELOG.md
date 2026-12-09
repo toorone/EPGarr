@@ -4,6 +4,23 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.10 — 2026-12-09: EPGarr's address, Schedules Direct keeps its artwork
+
+### Added
+- Settings › Advanced › **Address**: EPGarr's address for media servers
+  (e.g. http://192.168.1.20:8080). Guide addresses, logos you set and
+  Schedules Direct artwork use it, so opening EPGarr as localhost or through
+  a proxy no longer gives your media server links it cannot reach. Empty
+  works as before.
+
+### Changed
+- Guides from Schedules Direct keep their own artwork, age ratings and
+  descriptions even with "Look up every programme" on; the services only
+  fill the gaps.
+- Dashboard › Get started also offers Local Lineup (your local channels,
+  Schedules Direct) as a way to add the first guide, and says the TMDB key is
+  optional for Schedules Direct guides.
+
 ## 0.15.9 — 2026-12-09: lineup tabs, Schedules Direct in Activity
 
 ### Added
