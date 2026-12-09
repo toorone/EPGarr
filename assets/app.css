@@ -1035,9 +1035,16 @@ button.linklike, .auth-wrap .card button.linklike { width: auto; margin: 0.6rem 
 .pill-off { color: var(--muted); }
 /* Local Lineup: area and provider side by side, the channels under them. */
 .ln-intro { margin: -0.35rem 0 1.25rem; }
-.ln-steps { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 1.25rem; align-items: stretch; margin-bottom: 1.25rem; }
-.ln-step { display: flex; flex-direction: column; }
-.ln-step > .form-actions { margin-top: auto; padding-top: 1rem; }
+.ln-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; margin-bottom: 1.25rem; }
+.ln-area { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1.25rem; }
+.ln-area > div { flex: 0 1 220px; }
+.ln-area > div:nth-child(2) { flex-basis: 260px; }
+.ln-area label { margin-top: 0; }
+.ln-area input, .ln-area select { margin: 0; }
+.ln-area label.check { margin: 0 0 0.55rem; }
+.ln-area button { margin: 0; }
+.ln-step > .form-actions { margin-top: 1rem; }
+.ln-step h2 + label { margin-top: 0.4rem; }
 .ln-steps + .flash, .ln-steps ~ .card { margin-top: 0; }
 .ln-steps > .card { margin: 0; }
 .ln-step h2 { margin-top: 0; }
@@ -1065,9 +1072,14 @@ button.linklike, .auth-wrap .card button.linklike { width: auto; margin: 0.6rem 
 .seg button { margin: 0; padding: 0.35rem 0.8rem; border: 0; border-radius: 7px; background: transparent; color: var(--muted); box-shadow: none; font-weight: 500; }
 .seg button:hover { color: var(--text); }
 .seg button.active { background: var(--accent-soft); color: var(--text); }
-@media (max-width: 900px) { .ln-steps { grid-template-columns: minmax(0, 1fr); } }
 .ln-table td:first-child, .ln-table th:first-child { width: 2rem; }
 .ln-table td { vertical-align: middle; }
+.ln-table td.num { width: 5.5rem; }
+input.ln-num { width: 5rem; margin: 0; padding: 0.3rem 0.45rem; text-align: right; font-variant-numeric: tabular-nums; background: transparent; border-color: transparent; }
+input.ln-num:hover { border-color: var(--line); }
+input.ln-num:focus { background: var(--panel-2); }
+input.ln-num.yours { color: var(--accent); }
+input.ln-num:placeholder-shown { border-color: var(--line); border-style: dashed; }
 .ln-st { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; flex-wrap: wrap; min-width: 280px; }
 .ln-st-what { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .ln-st-what .pill { flex: none; }

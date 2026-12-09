@@ -896,36 +896,131 @@ fn contains_run(hay: &[String], needle: &[String]) -> bool {
     !needle.is_empty() && needle.len() <= hay.len() && hay.windows(needle.len()).any(|w| w == needle)
 }
 
-/// How a lineup channel is found in the guides: by its id, call sign or station id
-/// (found), or by a looser look at the names (fuzzy).
+/// The guides' channels, worked over once so each lineup channel is matched quickly.
+pub struct GuideIndex<'a> {
+    g: &'a [GuideChan],
+    keys: Vec<Key>,
+    by: HashMap<(u8, String), Vec<usize>>,
+}
+
+struct Key {
+    gid: String,
+    head: String,
+    gname: String,
+    first: String,
+    core: String,
+    words: Vec<String>,
+    core_words: Vec<String>,
+}
+
+// What the index is looked up by.
+const BY_ID: u8 = 0;
+const BY_HEAD: u8 = 1;
+const BY_NAME: u8 = 2;
+const BY_FIRST: u8 = 3;
+const BY_PART: u8 = 4;
+const BY_CORE: u8 = 5;
+const BY_PREFIX: u8 = 6;
+const BY_WORD: u8 = 7;
+
+impl<'a> GuideIndex<'a> {
+    pub fn new(g: &'a [GuideChan]) -> Self {
+        let mut by: HashMap<(u8, String), Vec<usize>> = HashMap::new();
+        let mut keys = Vec::with_capacity(g.len());
+        for (i, x) in g.iter().enumerate() {
+            let words: Vec<String> = words(&x.name).into_iter().chain(words(&x.id)).collect();
+            let k = Key {
+                gid: norm(&x.id),
+                head: norm(x.id.split('.').next().unwrap_or("")),
+                gname: norm(&x.name),
+                first: crate::lineup::words(&x.name).first().map(|w| norm(w)).unwrap_or_default(),
+                core: core_name(&x.name),
+                core_words: core_words(&x.name),
+                words,
+            };
+            let mut add = |kind: u8, key: &str| {
+                if !key.is_empty() {
+                    let v = by.entry((kind, key.to_string())).or_default();
+                    if v.last() != Some(&i) {
+                        v.push(i);
+                    }
+                }
+            };
+            add(BY_ID, &k.gid);
+            add(BY_HEAD, &k.head);
+            add(BY_NAME, &k.gname);
+            add(BY_FIRST, &k.first);
+            add(BY_CORE, &k.core);
+            add(BY_PART, &x.id);
+            for p in x.id.split(['.', ':', '-', '_']) {
+                add(BY_PART, p);
+            }
+            for w in &k.words {
+                add(BY_WORD, w);
+                for n in 3..=w.len().min(10) {
+                    if w.is_char_boundary(n) {
+                        add(BY_PREFIX, &w[..n]);
+                    }
+                }
+            }
+            keys.push(k);
+        }
+        GuideIndex { g, keys, by }
+    }
+
+    fn get(&self, kind: u8, key: &str) -> &[usize] {
+        self.by.get(&(kind, key.to_string())).map_or(&[], Vec::as_slice)
+    }
+
+    /// How a lineup channel is found in the guides: by its id, call sign or station id
+    /// (found), or by a looser look at the names (fuzzy).
+    pub fn find(&self, c: &Chan) -> Option<Match> {
+        let tvg = norm(&c.tvg_id);
+        let call = norm(&c.callsign);
+        let name = norm(&c.name);
+        let cname = core_name(&c.name);
+        let exact = |k: &Key, g: &GuideChan| -> bool {
+            (!tvg.is_empty() && k.gid == tvg)
+                || (!call.is_empty() && (k.head == call || k.gname == call || (k.first == call && call.len() >= 4)))
+                || (!c.station.is_empty() && (g.id == c.station || g.id.split(['.', ':', '-', '_']).any(|p| p == c.station)))
+                || (name.len() >= 3 && k.gname == name)
+                || (c.kind != Some(Kind::Ota) && cname.len() >= 3 && k.core == cname)
+        };
+        let base = c.callsign.split('-').next().unwrap_or("").to_lowercase();
+        let cw = core_words(&c.name);
+        let fuzzy = |k: &Key| -> bool {
+            (base.len() >= 3 && base.starts_with(['w', 'k']) && k.words.iter().any(|w| *w == base || (w.starts_with(&base) && w.len() <= base.len() + 2)))
+                || (c.kind != Some(Kind::Ota) && cname.len() >= 4 && !k.core_words.is_empty() && (contains_run(&k.core_words, &cw) || contains_run(&cw, &k.core_words)))
+        };
+        // The first channel, in the guides' order, that fits.
+        let mut cand: Vec<usize> = Vec::new();
+        for (kind, key) in [(BY_ID, &tvg), (BY_HEAD, &call), (BY_NAME, &call), (BY_FIRST, &call), (BY_PART, &c.station), (BY_NAME, &name), (BY_CORE, &cname)] {
+            cand.extend_from_slice(self.get(kind, key));
+        }
+        cand.sort_unstable();
+        let pick = |i: usize, status| {
+            let g = &self.g[i];
+            Match { status, guide_id: g.guide_id, guide: g.guide.clone(), pos: g.pos, channel_id: g.id.clone(), channel_name: g.name.clone(), by_you: false }
+        };
+        if let Some(&i) = cand.iter().find(|&&i| exact(&self.keys[i], &self.g[i])) {
+            return Some(pick(i, Status::Found));
+        }
+        cand.clear();
+        if base.len() >= 3 {
+            cand.extend_from_slice(self.get(BY_PREFIX, &base));
+        }
+        for w in &cw {
+            cand.extend_from_slice(self.get(BY_WORD, w));
+        }
+        cand.sort_unstable();
+        cand.iter().find(|&&i| fuzzy(&self.keys[i])).map(|&i| pick(i, Status::Fuzzy))
+    }
+}
+
+/// How a lineup channel is found in the guides (see GuideIndex::find).
+#[cfg(test)]
 pub fn match_channel(c: &Chan, guides: &[GuideChan]) -> Option<Match> {
-    let tvg = norm(&c.tvg_id);
-    let call = norm(&c.callsign);
-    let name = norm(&c.name);
-    let exact = |g: &GuideChan| -> bool {
-        let gid = norm(&g.id);
-        let gid_head = norm(g.id.split('.').next().unwrap_or(""));
-        let gname = norm(&g.name);
-        (!tvg.is_empty() && gid == tvg)
-            || (!call.is_empty() && (gid_head == call || gname == call || words(&g.name).first().is_some_and(|w| norm(w) == call && call.len() >= 4)))
-            || (!c.station.is_empty() && (g.id == c.station || g.id.split(['.', ':', '-', '_']).any(|p| p == c.station)))
-            || (name.len() >= 3 && gname == name)
-            || (c.kind != Some(Kind::Ota) && core_name(&c.name).len() >= 3 && core_name(&g.name) == core_name(&c.name))
-    };
-    let base = c.callsign.split('-').next().unwrap_or("").to_lowercase();
-    let cn = core_name(&c.name);
-    let fuzzy = |g: &GuideChan| -> bool {
-        let gw: Vec<String> = words(&g.name).into_iter().chain(words(&g.id)).collect();
-        (base.len() >= 3 && base.starts_with(['w', 'k']) && gw.iter().any(|w| *w == base || (w.starts_with(&base) && w.len() <= base.len() + 2)))
-            || (c.kind != Some(Kind::Ota) && cn.len() >= 4 && {
-                // Whole words only: "KELO" is not in "Nickelodeon".
-                let gc = core_words(&g.name);
-                let cw = core_words(&c.name);
-                !gc.is_empty() && (contains_run(&gc, &cw) || contains_run(&cw, &gc))
-            })
-    };
-    let pick = |g: &GuideChan, status| Match { status, guide_id: g.guide_id, guide: g.guide.clone(), pos: g.pos, channel_id: g.id.clone(), channel_name: g.name.clone(), by_you: false };
-    guides.iter().find(|g| exact(g)).map(|g| pick(g, Status::Found)).or_else(|| guides.iter().find(|g| fuzzy(g)).map(|g| pick(g, Status::Fuzzy)))
+    GuideIndex::new(guides).find(c)
 }
 
 /// The M3U for a lineup. `url` makes each channel's stream address from the template.

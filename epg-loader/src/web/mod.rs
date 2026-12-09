@@ -614,6 +614,7 @@ pub fn router(app: Shared) -> Router {
         .route("/lineup", get(lineup::page_get).post(lineup::page_post))
         .route("/lineup/export.m3u", get(lineup::export_m3u))
         .route("/lineup/export.xml", get(lineup::export_xml))
+        .route("/lineup/channels", get(lineup::search_channels))
         .route("/api/passkey", post(mfa::passkey_api))
         .route("/guides", get(guides::page_get).post(guides::page_post))
         .route("/activity", get(activity::page_get).post(activity::page_post))

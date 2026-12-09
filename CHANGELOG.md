@@ -4,6 +4,24 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.5 — 2026-12-09: faster Local Lineup, your own channel numbers
+
+### Added
+- Local Lineup: **type your own channel number** in the No. column, also for
+  channels that have none (e.g. the national networks). It is used in the M3U
+  and XMLTV; empty it to go back to the lineup's number.
+
+### Changed
+- Local Lineup is **much faster**: matching against your guides uses an index,
+  and the Match dialog searches your guides' channels as you type instead of
+  putting all of them in the page (with a 12,000-channel guide the page went
+  from 2.9 MB to 35 KB, and from 0.6 to 0.15 seconds).
+- Ticks, numbers, Confirm, Undo and Match are **saved at once without
+  reloading the page**; the row and the totals change in place. The Save
+  choices button is gone.
+- Area is one row across the top (zip code, distance, national networks, Find
+  providers), with Provider under it.
+
 ## 0.15.4 — 2026-12-09: why cable and satellite need Schedules Direct
 
 ### Changed

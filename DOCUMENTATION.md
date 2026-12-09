@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.4**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.5**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.4`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.5`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -304,7 +304,9 @@ Guides › **Local Lineup** (admins). Enter a US zip code and see the channels y
 
 **2 · Provider**: **Over the air**, the **Schedules Direct** lineups at the zip code and in your account (with an account, see below; those in your account are marked), and each **Gracenote-ID file** in `data/sources`. Without a Schedules Direct account the list has only Over the air (and your Gracenote-ID files): cable and satellite lineups are owned by Gracenote, and there is no free source EPGarr may use for them, so the page links to Schedules Direct, which sells them for personal use. Type in **Search providers** to narrow the list (e.g. `comcast`, `satellite`, `antenna`), choose one and press **Show channels**.
 
-**3 · Channels**: the totals (channels, found, fuzzy, not found), a search box and **All / Found / Fuzzy / Not found** to narrow the table, and the table itself.
+**3 · Channels**: the totals (channels, found, fuzzy, not found), a search box and **All / Found / Fuzzy / Not found** to narrow the table, and the table itself. Changes in the table are saved at once, without reloading the page: ticks, your channel numbers and your matches.
+
+**Your own channel numbers.** Click a number in the **No.** column (or the dash where there is none, e.g. the national networks) and type your own: digits, dots or dashes, up to 10, e.g. `9.1` or `202`. It is saved when you press Enter or leave the box, shows in blue, and is used in the M3U (`tvg-chno`, and `{number}` in the stream address) and the XMLTV. Empty the box to go back to the lineup's number.
 
 **Refresh** at the top fetches the providers and channels again (they are otherwise kept in memory for an hour).
 
@@ -331,19 +333,19 @@ The guide and channel it was found in are shown next to it.
 **Matching by hand**, on the right of each row:
 
 - **Confirm** (fuzzy matches): it is the right channel; it becomes **Matched by you**.
-- **Match…** (not found) or **Change**: a list of all your guides' channels opens, searched for the channel's name to start with. Click the right one. **None of my guides has it** marks it as not found, also if a guess was wrong.
+- **Match…** (not found) or **Change**: a search over all your guides' channels opens, searching for the channel's name to start with (up to 80 results; type to narrow). Click the right one. **None of my guides has it** marks it as not found, also if a guess was wrong.
 - **Undo**: back to what EPGarr works out by itself.
 
 Your matches are used by the XMLTV export, and kept when the lineup is fetched again. They belong to the channel's id (e.g. `WGNTV.us`), so they also apply in other lineups with that channel. If the guide channel you chose is no longer in your guides, the automatic match is used again.
 
-**Exports** (head of the list; they have the ticked channels: untick channels and **Save choices**):
+**Exports** (head of the list; they have the ticked channels):
 
 - **Export M3U**: `lineup.m3u`, one entry per channel with `tvg-id`, `tvg-chno`, `tvg-name`, a logo (from the matched guide channel if the lineup has none), `tvc-guide-stationid` if known, and `group-title` Local, National, Provider or File. The stream address is made from **Stream address for the M3U** in Settings › Lineups (default `http://hdhomerun.local:5004/auto/v{number}`, for an HDHomeRun). Channels from a Gracenote-ID file keep their own address. Channels without a number are left out when the address needs `{number}`.
 - **Export XMLTV**: `lineup.xml`, the channels with these ids, and the programmes of those found in your guides (fuzzy matches too) from the TV Guide's data, as of the last build.
 
 **Make a guide** (for a Schedules Direct lineup in your account, or a Gracenote-ID file) adds a guide on XML Guides whose source is that lineup; press **Build now** there.
 
-What is saved: the zip code, distance, provider, the national-networks box, the channels you unticked and your matches. EPGarr keeps no lineup database of its own: lineups are fetched when the page is shown.
+What is saved: the zip code, distance, provider, the national-networks box, the channels you unticked, your numbers and your matches. EPGarr keeps no lineup database of its own: lineups are fetched when the page is shown.
 
 ### Guides from Schedules Direct and Gracenote IDs
 
