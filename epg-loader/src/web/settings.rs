@@ -615,7 +615,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <section class="card set-panel" id="lineups"><h2>Lineups</h2>
 <p class="hint mt0">For <a href="lineup">Local Lineup</a>. Over-the-air stations come from the FCC and need nothing here.</p>
 <h3 class="adv-h">Schedules Direct</h3>
-<p class="hint mt0">Optional: a paid account at schedulesdirect.org gives the exact cable, satellite and antenna lineups of your zip code, and guides from them (and from a Gracenote-ID file). Nothing from it is stored: it is downloaded when a lineup is shown or a guide is built.</p>
+<p class="hint mt0">Optional: a paid account at <a href="https://www.schedulesdirect.org/" target="_blank" rel="noopener">schedulesdirect.org</a> gives the exact cable, satellite and antenna lineups of your zip code, and guides from them (and from a Gracenote-ID file). Nothing from it is stored: it is downloaded when a lineup is shown or a guide is built.</p>
 <div class="row"><div><label for="sd_username">Username</label><input type="text" id="sd_username" name="sd_username" value="{sd_user}" maxlength="80" autocomplete="off"></div>
 <div><label for="sd_password_new">Password</label><input type="password" id="sd_password_new" name="sd_password_new" autocomplete="new-password" placeholder="{sd_ph}"><p class="hint">Only a hash of it is saved, as Schedules Direct asks.</p></div>
 <div><label for="sd_days">Days to download</label><input type="number" id="sd_days" name="sd_days" min="1" max="21" value="{sd_days}" class="short"><p class="hint">For guides from Schedules Direct, 1 to 21.</p></div></div>

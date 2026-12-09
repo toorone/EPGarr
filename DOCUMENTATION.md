@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.3**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.4**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.3`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.4`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -302,7 +302,7 @@ Guides › **Local Lineup** (admins). Enter a US zip code and see the channels y
 
 **Find providers** saves these and lists the providers there.
 
-**2 · Provider**: **Over the air**, the **Schedules Direct** lineups at the zip code and in your account (with an account, see below; those in your account are marked), and each **Gracenote-ID file** in `data/sources`. Type in **Search providers** to narrow the list (e.g. `comcast`, `satellite`, `antenna`), choose one and press **Show channels**.
+**2 · Provider**: **Over the air**, the **Schedules Direct** lineups at the zip code and in your account (with an account, see below; those in your account are marked), and each **Gracenote-ID file** in `data/sources`. Without a Schedules Direct account the list has only Over the air (and your Gracenote-ID files): cable and satellite lineups are owned by Gracenote, and there is no free source EPGarr may use for them, so the page links to Schedules Direct, which sells them for personal use. Type in **Search providers** to narrow the list (e.g. `comcast`, `satellite`, `antenna`), choose one and press **Show channels**.
 
 **3 · Channels**: the totals (channels, found, fuzzy, not found), a search box and **All / Found / Fuzzy / Not found** to narrow the table, and the table itself.
 

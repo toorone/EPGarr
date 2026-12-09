@@ -4,6 +4,14 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.4 — 2026-12-09: why cable and satellite need Schedules Direct
+
+### Changed
+- Local Lineup: without a Schedules Direct account, the Provider step says
+  plainly that cable and satellite lineups need one (they are Gracenote's, and
+  there is no free source EPGarr may use), with **Sign up at Schedules Direct**
+  and **Add your account**. Over the air and the national networks stay free.
+
 ## 0.15.3 — 2026-12-09: match channels by hand, license
 
 ### Added

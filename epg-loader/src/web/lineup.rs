@@ -334,7 +334,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
 {sd_hint}
 <div class="form-actions"><button>Show channels</button></div></form>"#,
             providers = provider_options(&c, &files, &account, &at_zip),
-            sd_hint = if has_sd { String::new() } else { r#"<p class="hint">Cable and satellite providers are listed with a Schedules Direct account (<a href="settings#lineups">Settings › Lineups</a>). A Gracenote-ID file in /data/sources is listed too.</p>"#.to_string() },
+            sd_hint = if has_sd { String::new() } else { r#"<div class="ln-sd-note"><p><strong>Cable and satellite need a Schedules Direct account.</strong> Their lineups (Xfinity, Spectrum, DIRECTV, DISH…) are owned by Gracenote, and there is no free source EPGarr may use for them. Schedules Direct sells that data for personal use with a yearly subscription. Over the air and the national networks stay free.</p><div class="ln-sd-acts"><a class="button secondary" href="https://www.schedulesdirect.org/" target="_blank" rel="noopener">Sign up at Schedules Direct ↗</a><a class="button ghost" href="settings#lineups">Add your account</a></div></div>"#.to_string() },
         )
     };
     let body = format!(

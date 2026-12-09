@@ -1042,6 +1042,11 @@ button.linklike, .auth-wrap .card button.linklike { width: auto; margin: 0.6rem 
 .ln-steps > .card { margin: 0; }
 .ln-step h2 { margin-top: 0; }
 .ln-step select, .ln-step input[type="text"] { max-width: 100%; }
+.ln-sd-note { margin: 0.4rem 0 0; padding: 0.85rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); font-size: 0.9rem; color: var(--muted); }
+.ln-sd-note p { margin: 0 0 0.7rem; }
+.ln-sd-note strong { color: var(--text); }
+.ln-sd-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ln-sd-acts .button { margin: 0; }
 #ln-prov-q { width: 100%; max-width: none; margin: 0.2rem 0 0; }
 .ln-provs { display: flex; flex-direction: column; gap: 0.35rem; max-height: 320px; overflow-y: auto; margin: 0.6rem 0; padding-right: 0.2rem; }
 .ln-prov { display: flex; align-items: center; gap: 0.75rem; margin: 0; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 400; }
