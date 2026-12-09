@@ -1152,6 +1152,9 @@ fn plan_all(
     while let Some(item) = scan.next()? {
         let xmltv::Item::Programme(p) = item else { continue };
         let (plan, group, start) = planner.plan(&p);
+        let credits = (!p.credits.is_empty()).then(|| serde_json::to_string(&p.credits).unwrap_or_default());
+        // First shown: <previously-shown start>, or a full <date> on an episode (a film's <date> is its year).
+        let aired = p.aired.as_deref().or(p.date.as_deref().filter(|d| p.is_tv && d.len() >= 8));
         if let (Some(spool), false, Some(&channel), Some(start)) = (spool.as_deref_mut(), plan.drop, pos.get(p.channel.as_str()), start) {
             spool.add(&db::GuideProgramme {
                 channel,
@@ -1169,6 +1172,8 @@ fn plan_all(
                 group: group.as_deref(),
                 star: plan.star.as_ref().map(|(_, v)| v.as_str()),
                 tags: xmltv::tag_list(p.tags).as_deref(),
+                aired,
+                credits: credits.as_deref(),
             })?;
         }
         if plans.send(plan).is_err() {

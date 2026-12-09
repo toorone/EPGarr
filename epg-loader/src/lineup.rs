@@ -666,8 +666,196 @@ fn sd_time(s: &str) -> Option<i64> {
     Some(days * 86_400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?)
 }
 
+/// XMLTV <credits> from a program's cast and crew, in billing order.
+fn sd_credits(prog: &Value) -> String {
+    let mut people: Vec<&Value> = prog["cast"].as_array().into_iter().flatten().chain(prog["crew"].as_array().into_iter().flatten()).collect();
+    people.sort_by_key(|p| p["billingOrder"].as_str().and_then(|b| b.parse::<u32>().ok()).unwrap_or(999));
+    // XMLTV wants them in this order of kinds.
+    let kinds = ["director", "actor", "writer", "producer", "composer", "presenter", "guest"];
+    let mut by_kind: Vec<Vec<String>> = vec![Vec::new(); kinds.len()];
+    let mut seen = HashSet::new();
+    for p in people {
+        let Some(name) = p["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) else { continue };
+        let role = p["role"].as_str().unwrap_or("").to_ascii_lowercase();
+        let kind = if role.contains("director") && !role.contains("casting") && !role.contains("photography") && !role.contains("art") {
+            "director"
+        } else if role.contains("actor") || role.contains("actress") || role == "voice" || role.contains("guest star") {
+            "actor"
+        } else if role.contains("writer") || role.contains("screenwriter") || role.contains("creator") {
+            "writer"
+        } else if role.contains("producer") {
+            "producer"
+        } else if role.contains("composer") || role.contains("music") {
+            "composer"
+        } else if role.contains("host") || role.contains("anchor") || role.contains("narrator") || role.contains("presenter") {
+            "presenter"
+        } else if role.contains("guest") || role == "self" || role.contains("contestant") || role.contains("judge") {
+            "guest"
+        } else {
+            continue;
+        };
+        let i = kinds.iter().position(|k| *k == kind).unwrap_or(0);
+        let limit = if kind == "actor" { 15 } else { 5 };
+        if by_kind[i].len() >= limit || !seen.insert((kind, name.to_string())) {
+            continue;
+        }
+        let character = p["characterName"].as_str().map(str::trim).filter(|c| !c.is_empty());
+        by_kind[i].push(match (kind, character) {
+            ("actor", Some(c)) => format!(r#"<actor role="{}">{}</actor>"#, xesc(c), xesc(name)),
+            _ => format!("<{kind}>{}</{kind}>", xesc(name)),
+        });
+    }
+    let all: String = by_kind.concat().concat();
+    if all.is_empty() {
+        String::new()
+    } else {
+        format!("<credits>{all}</credits>")
+    }
+}
+
+/// Which picture of a program's artwork to use: a landscape or poster picture of a
+/// sensible size (posters for films).
+fn pick_artwork(movie: bool, list: &[Value]) -> Option<String> {
+    let score = |a: &Value| -> Option<i64> {
+        a["uri"].as_str().filter(|u| !u.is_empty())?;
+        let w = a["width"].as_str().and_then(|w| w.parse::<i64>().ok()).or(a["width"].as_i64()).unwrap_or(0);
+        let aspect = a["aspect"].as_str().unwrap_or("");
+        let cat = a["category"].as_str().unwrap_or("");
+        let a_score = match (movie, aspect) {
+            (true, "2x3") | (false, "4x3") => 40,
+            (false, "16x9") | (true, "3x4") => 30,
+            (_, "2x3") | (_, "4x3") | (_, "16x9") => 20,
+            _ => 0,
+        };
+        let c_score = match cat {
+            "Iconic" | "Poster Art" | "Box Art" => 30,
+            "Banner-L1" | "Banner" => 20,
+            "Banner-L2" | "Banner-L1T" | "Staple" => 10,
+            "Logo" | "Cast in Character" | "Cast Ensemble" | "Scene Still" => -50,
+            _ => 0,
+        };
+        let s_score = if (240..=720).contains(&w) { 20 + w / 60 } else if w > 720 { 10 } else { 0 };
+        Some(a_score + c_score + s_score)
+    };
+    list.iter().filter_map(|a| Some((score(a)?, a))).max_by_key(|(s, _)| *s).and_then(|(_, a)| a["uri"].as_str().map(String::from))
+}
+
+/// A program's artwork id: its first 10 characters (the show or film, shared by its episodes).
+fn art_root(program_id: &str) -> Option<&str> {
+    program_id.get(..10).filter(|r| r.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// The most new pictures downloaded in one build; Schedules Direct limits downloads a day.
+const ART_DOWNLOADS_PER_BUILD: usize = 300;
+
+/// Pictures for the programs, saved in data/sdart and linked as `{address}/sdart/<file>`.
+/// A picture is kept and used again; only new shows and films are downloaded.
+async fn sd_artwork(sd: &Sd, client: &reqwest::Client, data_dir: &Path, address: &str, progs: &HashMap<String, Value>) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let dir = data_dir.join("sdart");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return out;
+    }
+    let mut want: Vec<(String, bool)> = Vec::new();
+    let mut seen = HashSet::new();
+    for p in progs.values() {
+        let has = ["hasImageArtwork", "hasSeriesArtwork", "hasEpisodeArtwork", "hasMovieArtwork"].iter().any(|k| p[*k].as_bool() == Some(true));
+        let Some(root) = p["programID"].as_str().and_then(art_root) else { continue };
+        if !has || !seen.insert(root.to_string()) {
+            continue;
+        }
+        if let Some(f) = ["jpg", "png"].iter().map(|e| format!("{root}.{e}")).find(|f| dir.join(f).is_file()) {
+            out.insert(root.to_string(), format!("{address}/sdart/{f}"));
+        } else {
+            want.push((root.to_string(), root.starts_with("MV")));
+        }
+    }
+    want.truncate(ART_DOWNLOADS_PER_BUILD);
+    if want.is_empty() {
+        return out;
+    }
+    let movie: HashMap<String, bool> = want.iter().cloned().collect();
+    let mut picks: Vec<(String, String)> = Vec::new();
+    for chunk in want.chunks(500) {
+        let ids: Vec<&str> = chunk.iter().map(|(r, _)| r.as_str()).collect();
+        let v = match sd.send(reqwest::Method::POST, "metadata/programs", Some(&json!(ids))).await {
+            Ok(v) => v,
+            Err(e) => {
+                println!("warning: Schedules Direct artwork: {e:#}");
+                return out;
+            }
+        };
+        for item in v.as_array().into_iter().flatten() {
+            let (Some(id), Some(list)) = (item["programID"].as_str(), item["data"].as_array()) else { continue };
+            let Some(root) = art_root(id) else { continue };
+            if let Some(uri) = pick_artwork(movie.get(root).copied().unwrap_or(false), list) {
+                picks.push((root.to_string(), uri));
+            }
+        }
+    }
+    // The image address answers with a redirect to the picture: follow it without the token.
+    let Ok(no_redirect) = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(30)).build() else { return out };
+    let mut got = 0usize;
+    for (root, uri) in picks {
+        let mut url = if uri.starts_with("https://") || uri.starts_with("http://") { uri.clone() } else { format!("{}image/{}", sd_base(), uri.trim_start_matches('/')) };
+        if !uri.starts_with("http") {
+            let r = match no_redirect.get(&url).header("token", &sd.token).send().await {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
+            if r.status().is_redirection() {
+                match r.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()) {
+                    Some(l) => url = l.to_string(),
+                    None => continue,
+                }
+            } else if r.headers().get(reqwest::header::CONTENT_TYPE).is_some_and(|c| c.to_str().unwrap_or("").starts_with("image/")) {
+                if let Some(f) = save_art(&dir, &root, r).await {
+                    out.insert(root.clone(), format!("{address}/sdart/{f}"));
+                    got += 1;
+                }
+                continue;
+            } else {
+                // A JSON error: stop at the daily limit.
+                let v: Value = r.json().await.unwrap_or(Value::Null);
+                let code = v["code"].as_i64().unwrap_or(0);
+                if code == 5002 || code == 5003 {
+                    println!("warning: Schedules Direct artwork: the daily limit of picture downloads is reached; the rest come with a later build");
+                    break;
+                }
+                continue;
+            }
+        }
+        if let Ok(r) = client.get(&url).send().await {
+            if r.status().is_success() {
+                if let Some(f) = save_art(&dir, &root, r).await {
+                    out.insert(root.clone(), format!("{address}/sdart/{f}"));
+                    got += 1;
+                }
+            }
+        }
+    }
+    println!("Schedules Direct: artwork for {} shows and films ({got} new)", out.len());
+    out
+}
+
+/// Save a downloaded picture as data/sdart/<root>.jpg or .png; its file name, or None.
+async fn save_art(dir: &Path, root: &str, r: reqwest::Response) -> Option<String> {
+    let ext = match r.headers().get(reqwest::header::CONTENT_TYPE).and_then(|c| c.to_str().ok()).unwrap_or("") {
+        c if c.starts_with("image/jpeg") => "jpg",
+        c if c.starts_with("image/png") => "png",
+        _ => return None,
+    };
+    let bytes = r.bytes().await.ok()?;
+    if bytes.is_empty() || bytes.len() > 5_000_000 {
+        return None;
+    }
+    let name = format!("{root}.{ext}");
+    std::fs::write(dir.join(&name), &bytes).ok()?;
+    Some(name)
+}
+
 /// One XMLTV <programme> from a Schedules Direct schedule entry and its program.
-pub fn sd_programme(channel: &str, air: &Value, prog: &Value) -> Option<String> {
+pub fn sd_programme(channel: &str, air: &Value, prog: &Value, icon: Option<&str>) -> Option<String> {
     let start = sd_time(air["airDateTime"].as_str()?)?;
     let stop = start + air["duration"].as_i64().unwrap_or(0).max(60);
     let id = air["programID"].as_str().unwrap_or("");
@@ -686,6 +874,7 @@ pub fn sd_programme(channel: &str, air: &Value, prog: &Value) -> Option<String> 
     if let Some(d) = desc {
         x.push_str(&format!(r#"<desc lang="en">{}</desc>"#, xesc(d)));
     }
+    x.push_str(&sd_credits(prog));
     if let Some(d) = prog["movie"]["year"].as_str().or(prog["originalAirDate"].as_str()) {
         x.push_str(&format!("<date>{}</date>", xesc(&d.replace('-', ""))));
     }
@@ -704,8 +893,8 @@ pub fn sd_programme(channel: &str, air: &Value, prog: &Value) -> Option<String> 
     for c in &cats {
         x.push_str(&format!(r#"<category lang="en">{}</category>"#, xesc(c)));
     }
-    if id.len() == 14 && (id.starts_with("EP") || id.starts_with("SH")) {
-        x.push_str(&format!(r#"<episode-num system="dd_progid">{}.{}</episode-num>"#, &id[..10], &id[10..]));
+    if let Some(src) = icon {
+        x.push_str(&format!(r#"<icon src="{}"/>"#, xesc(src)));
     }
     let gn = prog["metadata"].as_array().into_iter().flatten().find_map(|m| m.get("Gracenote"));
     if let Some(g) = gn {
@@ -714,6 +903,9 @@ pub fn sd_programme(channel: &str, air: &Value, prog: &Value) -> Option<String> 
             let ns = format!("{}.{}.", s.map_or(String::new(), |s| (s - 1).max(0).to_string()), e.map_or(String::new(), |e| (e - 1).max(0).to_string()));
             x.push_str(&format!(r#"<episode-num system="xmltv_ns">{ns}</episode-num>"#));
         }
+    }
+    if id.len() == 14 && (id.starts_with("EP") || id.starts_with("SH")) {
+        x.push_str(&format!(r#"<episode-num system="dd_progid">{}.{}</episode-num>"#, &id[..10], &id[10..]));
     }
     let video: Vec<&str> = air["videoProperties"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if video.iter().any(|v| v.eq_ignore_ascii_case("uhdtv")) {
@@ -816,6 +1008,13 @@ pub async fn build_sd_guide(src: &str, data_dir: &Path, out: &Path) -> Result<()
     want.sort();
     println!("Schedules Direct: downloading {} programmes", want.len());
     let progs = sd.programs(&want).await?;
+    let address = s.get("own_address").map_or("", |a| a.trim_end_matches('/'));
+    let art = if address.is_empty() {
+        println!("Schedules Direct: no artwork yet: open EPGarr's pages once as an admin, so it knows the address your media server reaches it at");
+        HashMap::new()
+    } else {
+        sd_artwork(&sd, &client, data_dir, address, &progs).await
+    };
     let by_station: HashMap<&str, &Chan> = chans.iter().map(|c| (c.station.as_str(), c)).collect();
     let mut x = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"EPGarr\" source-info-name=\"Schedules Direct\">\n");
     for c in &chans {
@@ -830,7 +1029,8 @@ pub async fn build_sd_guide(src: &str, data_dir: &Path, out: &Path) -> Result<()
         let Some(c) = s["stationID"].as_str().and_then(|id| by_station.get(id)) else { continue };
         for air in s["programs"].as_array().into_iter().flatten() {
             let Some(p) = air["programID"].as_str().and_then(|id| progs.get(id)) else { continue };
-            if let Some(px) = sd_programme(&c.tvg_id, air, p) {
+            let icon = air["programID"].as_str().and_then(art_root).and_then(|r| art.get(r)).map(String::as_str);
+            if let Some(px) = sd_programme(&c.tvg_id, air, p, icon) {
                 x.push_str(&px);
                 n += 1;
             }
@@ -1137,19 +1337,33 @@ mod tests {
     #[test]
     fn schedules_direct_programmes_become_xmltv() {
         let air = json!({ "programID": "EP012345670089", "airDateTime": "2026-12-09T01:00:00Z", "duration": 1800, "new": true, "videoProperties": ["hdtv"], "audioProperties": ["cc", "stereo"], "ratings": [{ "body": "USA Parental Rating", "code": "TV-PG" }] });
-        let prog = json!({ "titles": [{ "title120": "News & Weather" }], "episodeTitle150": "Part 2", "descriptions": { "description1000": [{ "descriptionLanguage": "en", "description": "The day's news." }] }, "genres": ["News"], "metadata": [{ "Gracenote": { "season": 3, "episode": 7 } }], "originalAirDate": "2026-12-08" });
-        let x = sd_programme("WGNTV.us", &air, &prog).unwrap();
+        let prog = json!({ "titles": [{ "title120": "News & Weather" }], "episodeTitle150": "Part 2", "descriptions": { "description1000": [{ "descriptionLanguage": "en", "description": "The day's news." }] }, "genres": ["News"], "metadata": [{ "Gracenote": { "season": 3, "episode": 7 } }], "originalAirDate": "2026-12-08",
+            "cast": [{ "billingOrder": "02", "role": "Actor", "name": "B Two", "characterName": "Bee" }, { "billingOrder": "01", "role": "Host", "name": "A One" }, { "billingOrder": "03", "role": "Casting Director", "name": "Skip Me" }],
+            "crew": [{ "billingOrder": "01", "role": "Director", "name": "D Rector" }] });
+        let x = sd_programme("WGNTV.us", &air, &prog, Some("http://epg/sdart/EP01234567.jpg")).unwrap();
+        assert!(x.contains(r#"<credits><director>D Rector</director><actor role="Bee">B Two</actor><presenter>A One</presenter></credits>"#), "{x}");
+        assert!(x.contains(r#"<icon src="http://epg/sdart/EP01234567.jpg"/>"#));
+        assert!(x.find("xmltv_ns").unwrap() < x.find("dd_progid").unwrap(), "season/episode comes first");
         assert!(x.starts_with(r#"<programme start="20261209010000 +0000" stop="20261209013000 +0000" channel="WGNTV.us"><title lang="en">News &amp; Weather</title>"#), "{x}");
         for part in ["<sub-title lang=\"en\">Part 2</sub-title>", "dd_progid\">EP01234567.0089<", "xmltv_ns\">2.6.<", "<new/>", "<quality>HDTV</quality>", "<subtitles type=\"teletext\"/>", "<value>TV-PG</value>", "<category lang=\"en\">Series</category>"] {
             assert!(x.contains(part), "{part} in {x}");
         }
         assert!(!x.contains("previously-shown"));
         let rerun = json!({ "programID": "EP012345670089", "airDateTime": "2026-12-09T01:00:00Z", "duration": 1800 });
-        assert!(sd_programme("X.us", &rerun, &prog).unwrap().contains(r#"<previously-shown start="20261208"/>"#));
+        assert!(sd_programme("X.us", &rerun, &prog, None).unwrap().contains(r#"<previously-shown start="20261208"/>"#));
         let lineup = json!({ "map": [{ "stationID": "19622", "atscMajor": 11, "atscMinor": 1 }, { "stationID": "58646", "channel": "0202" }], "stations": [{ "stationID": "19622", "callsign": "WTTW", "name": "WTTW", "affiliate": "PBS" }, { "stationID": "58646", "callsign": "CNNHD", "name": "CNN HD" }] });
         let v = sd_lineup_channels(&lineup);
         assert_eq!((v[0].number.as_str(), v[0].tvg_id.as_str(), v[0].network.as_str()), ("11.1", "WTTW.us", "PBS"));
         assert_eq!((v[1].number.as_str(), v[1].station.as_str()), ("202", "58646"));
+    }
+
+    #[test]
+    fn artwork_choice() {
+        let a = |uri: &str, w: &str, aspect: &str, cat: &str| json!({ "uri": uri, "width": w, "aspect": aspect, "category": cat });
+        let list = vec![a("logo.png", "360", "4x3", "Logo"), a("big.jpg", "1920", "16x9", "Iconic"), a("good.jpg", "360", "4x3", "Iconic"), a("poster.jpg", "240", "2x3", "Poster Art")];
+        assert_eq!(pick_artwork(false, &list).as_deref(), Some("good.jpg"));
+        assert_eq!(pick_artwork(true, &list).as_deref(), Some("poster.jpg"));
+        assert_eq!(art_root("EP012345670089"), Some("EP01234567"));
     }
 
     #[test]

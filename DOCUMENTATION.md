@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.7**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.8**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.7`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.8`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -206,7 +206,7 @@ The details also show **HD** or **4K** (from `<video><quality>`) and **CC** (fro
 
 ### Programme details
 
-Click a programme: poster, title, tags, episode, time, channel, age rating, IMDb stars, categories, description, and on which service it was found. Esc or × closes it.
+Click a programme: poster, title, tags, episode (season and episode, e.g. S04E07, when the guide has them), time, **First aired** (when the guide says when it was first shown), channel, age rating, IMDb stars, categories, description, the **cast and crew** (Cast with the characters, Host, Director, Writer, Producer, from the guide's `<credits>`), and on which service it was found. Esc or × closes it.
 
 ### Identify: pick the right title yourself (admins)
 
@@ -349,9 +349,11 @@ What is saved: the zip code, distance, provider, the national-networks box, the 
 
 ### Guides from Schedules Direct and Gracenote IDs
 
-A guide whose source is `sd:<lineup id>` (e.g. `sd:USA-IL57303-X`) or `gn:<file in data/sources>` is downloaded from Schedules Direct when it is built: the lineup's stations (or the file's Gracenote station ids), their schedules for **Days to download** (Settings › Lineups, 7 by default, 1 to 21) and the programmes' details. They are written as XMLTV into a temporary file in `data/cache`, which the build then reads like any other source and removes. Nothing from Schedules Direct is kept apart from the finished guide.
+A guide whose source is `sd:<lineup id>` (e.g. `sd:USA-IL57303-X`) or `gn:<file in data/sources>` is downloaded from Schedules Direct when it is built: the lineup's stations (or the file's Gracenote station ids), their schedules for **Days to download** (Settings › Lineups, 7 by default, 1 to 21) and the programmes' details. They are written as XMLTV into a temporary file in `data/cache`, which the build then reads like any other source and removes. Apart from the finished guide, only the artwork (below) is kept.
 
-What it has: title, episode title, description, genres plus Movie, Series or Sports, the date, `dd_progid` and season/episode numbers, New, Live, Premiere and Repeat, HD or 4K, subtitles, and US TV and film ratings. Channel ids are call-sign style (`WGNTV.us`), with the channel number and the station's logo.
+What it has: title, episode title, description, **cast and crew** (`<credits>`: director, actors with their characters, writers, producers, hosts, guests), genres plus Movie, Series or Sports, the date (the year of a film, the original air date of an episode), **season/episode numbers** (`xmltv_ns`, first, so media servers and the TV Guide use them) and `dd_progid`, New, Live, Premiere and Repeat (with the original air date in `<previously-shown>`), HD or 4K, subtitles, US TV and film ratings, and the show's or film's **artwork** (`<icon>`). Channel ids are call-sign style (`WGNTV.us`), with the channel number and the station's logo.
+
+**Artwork.** Schedules Direct's pictures need your account to download, so media servers cannot fetch them themselves. EPGarr downloads one picture per show or film (a landscape picture for shows, a poster for films) into `data/sdart` and links it in the guide as `<address>/sdart/<file>`, which media servers can open without a login. `<address>` is the address you last opened EPGarr's pages at as an admin (e.g. `http://192.168.1.20:8080`), so open EPGarr at the address your media server uses at least once; until then the guide is built without artwork. Pictures are kept and used again: a build downloads at most 300 new ones, because Schedules Direct limits picture downloads a day (when the limit is reached the rest come with a later build).
 
 A Gracenote-ID guide needs a Schedules Direct account too: Schedules Direct is where the programmes for those ids come from.
 
@@ -583,6 +585,7 @@ Without the WebSocket the pages still update, by asking every few seconds.
 | `rules.toml` | The category rules (edit this one) |
 | `guides/` | The guide files and a status file for each guide |
 | `logos/custom/` | Logos you set |
+| `sdart/` | Artwork for Schedules Direct guides |
 | `sources/` | Put guide files for EPGarr to read here, and Gracenote-ID files for Local Lineup |
 | `backups/` | Backups |
 | `logs/` | The log |
@@ -597,7 +600,7 @@ One log for everything: the Activity page, `docker logs epgarr`, and `data/logs/
 
 ## 21. Security
 
-- Every page needs a login. Open without one: guide files (`/guides/…`), logos (`/logos/…`) and the pages' style files, because media servers cannot log in. Anyone who can reach EPGarr and knows a guide's name can read that guide.
+- Every page needs a login. Open without one: guide files (`/guides/…`), logos (`/logos/…`), Schedules Direct artwork (`/sdart/…`) and the pages' style files, because media servers cannot log in. Anyone who can reach EPGarr and knows a guide's name can read that guide.
 - The container runs as your `PUID`, not as root.
 - Sources: no addresses in your own network unless you allow them, files only from `data/sources`.
 - Only http(s) logo and poster links are passed on or shown.

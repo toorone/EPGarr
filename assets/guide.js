@@ -410,6 +410,10 @@
       var when = new Date(p.start * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
         + ' · ' + hm(p.start) + '–' + hm(p.stop) + ' · ' + duration(p.stop - p.start);
       detail.appendChild(make('p', 'g-d-when', when));
+      if (p.aired) {
+        var ad = new Date(p.aired + 'T12:00:00Z');
+        if (!isNaN(ad)) detail.appendChild(make('p', 'g-d-aired', 'First aired ' + ad.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })));
+      }
       var ch = make('p', 'g-d-ch');
       if (p.logo) {
         var l = make('img');
@@ -428,12 +432,33 @@
       (p.categories || []).forEach(function (c) { tags.appendChild(make('span', 'g-tag', c)); });
       if (tags.childNodes.length) detail.appendChild(tags);
       detail.appendChild(make('p', 'g-d-desc', p.desc || 'No description.'));
+      var people = creditsBox(p.credits);
+      if (people) detail.appendChild(people);
       if (window.EPG_ADMIN !== false) detail.appendChild(matchBox(p));
     }).catch(function (e) {
       detail.textContent = '';
       detail.appendChild(make('p', 'bad-text', 'Could not load the details: ' + e.message));
     });
   }
+  // Cast and crew: [[kind, name, role], …] from the guide's <credits>.
+  var CREDIT_NAMES = { director: 'Director', actor: 'Cast', writer: 'Writer', producer: 'Producer', composer: 'Music', presenter: 'Host', guest: 'Guests', commentator: 'Commentary', adapter: 'Adapted by', editor: 'Editor' };
+  function creditsBox(list) {
+    if (!list || !list.length) return null;
+    var order = [], by = {};
+    list.forEach(function (c) {
+      var k = CREDIT_NAMES[c[0]] ? c[0] : 'other';
+      if (!by[k]) { by[k] = []; order.push(k); }
+      by[k].push(c[2] && k === 'actor' ? c[1] + ' (' + c[2] + ')' : c[1]);
+    });
+    var dl = make('dl', 'g-d-credits');
+    ['actor', 'presenter', 'director', 'writer', 'producer', 'composer', 'guest', 'commentator', 'adapter', 'editor', 'other'].forEach(function (k) {
+      if (!by[k]) return;
+      dl.appendChild(make('dt', '', CREDIT_NAMES[k] || 'Also'));
+      dl.appendChild(make('dd', '', by[k].join(', ')));
+    });
+    return dl;
+  }
+
   // ---------- Identify: pick the right title on one of the services
 
   var SERVICES = [

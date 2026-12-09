@@ -167,13 +167,19 @@ pub async fn guide_api(State(app): State<Shared>, headers: HeaderMap, Query(q): 
 const MAX_CHANNELS: usize = 200;
 const MAX_SPAN: i64 = 2 * 86_400;
 
+/// "20131108" or "20131108000000 +0000" → "2013-11-08" (a date the page shows in the reader's way).
+fn aired_date(s: &str) -> Option<String> {
+    let d = s.get(..8).filter(|d| d.bytes().all(|b| b.is_ascii_digit()))?;
+    Some(format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..8]))
+}
+
 fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Result<(StatusCode, Value)> {
     if let Some(id) = q.get("id") {
         let id: i64 = id.parse().unwrap_or(0);
         let row = conn
             .query_row(
                 "SELECT p.id, p.channel_pos, p.start, p.stop, p.title, p.sub_title, p.episode, p.descr, p.icon, p.rating,
-                        p.categories, p.group_name, c.name, c.logo, p.star, p.tags
+                        p.categories, p.group_name, c.name, c.logo, p.star, p.tags, p.aired, p.credits
                  FROM guide_programmes p JOIN guide_channels c ON c.pos = p.channel_pos AND c.guide_id = p.guide_id
                  WHERE p.id = ?1",
                 params![id],
@@ -187,6 +193,8 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
                         "group": r.get::<_, Option<String>>(11)?, "channel": r.get::<_, String>(12)?, "logo": r.get::<_, Option<String>>(13)?,
                         "star": r.get::<_, Option<String>>(14)?,
                         "tags": r.get::<_, Option<String>>(15)?,
+                        "aired": r.get::<_, Option<String>>(16)?.and_then(|d| aired_date(&d)),
+                        "credits": r.get::<_, Option<String>>(17)?.and_then(|c| serde_json::from_str::<Value>(&c).ok()).unwrap_or(json!([])),
                     }))
                 },
             )

@@ -49,7 +49,14 @@ pub struct ProgInfo {
     pub has_star: bool,
     /// Live, New, Repeat and the like, from the source's own elements (`TAG_*` bits).
     pub tags: u8,
+    /// <previously-shown start="…">: when it was first shown.
+    pub aired: Option<String>,
+    /// <credits>: (kind, name, role), e.g. ("actor", "Tom Selleck", "Frank Reagan").
+    pub credits: Vec<(String, String, String)>,
 }
+
+/// The most people kept from a programme's <credits> for the TV Guide.
+const MAX_CREDITS: usize = 25;
 
 pub const TAG_LIVE: u8 = 1;
 pub const TAG_NEW: u8 = 2;
@@ -205,7 +212,12 @@ fn note_child(top: &mut Top, e: &BytesStart) {
             b"live" => p.tags |= TAG_LIVE,
             b"new" => p.tags |= TAG_NEW,
             b"premiere" => p.tags |= TAG_PREMIERE,
-            b"previously-shown" => p.tags |= TAG_REPEAT,
+            b"previously-shown" => {
+                p.tags |= TAG_REPEAT;
+                if let Some(s) = attr(e, b"start").filter(|s| !s.trim().is_empty()) {
+                    p.aired = Some(s.trim().to_string());
+                }
+            }
             b"last-chance" => p.tags |= TAG_LAST,
             b"subtitles" => {
                 if attr(e, b"type").is_none_or(|t| t != "deaf-signed") {
@@ -250,8 +262,10 @@ fn finish_child(top: &mut Top, name: &[u8], text: &str) {
                 }
             }
             b"episode-num" => {
-                if p.episode.is_none() {
-                    p.episode = Some(episode_label(t));
+                // Season and episode (S01E05) win over other numbering, whichever comes first.
+                let label = episode_label(t);
+                if p.episode.is_none() || (is_season_episode(&label) && !p.episode.as_deref().is_some_and(is_season_episode)) {
+                    p.episode = Some(label);
                 }
             }
             b"rating" => {
@@ -272,6 +286,12 @@ fn finish_child(top: &mut Top, name: &[u8], text: &str) {
         },
         Top::Other => {}
     }
+}
+
+/// "S01E05" or "E05", as `episode_label` makes them.
+fn is_season_episode(s: &str) -> bool {
+    let b = s.as_bytes();
+    (b.first() == Some(&b'S') || b.first() == Some(&b'E')) && b.len() >= 3 && b[1].is_ascii_digit() && s.contains('E')
 }
 
 /// "0.4.0/1" (xmltv_ns, zero-based) becomes "S01E05"; anything else is kept as is.
@@ -297,6 +317,9 @@ pub struct Scanner<R: BufRead> {
     top: Top,
     child: Option<Vec<u8>>,
     text: String,
+    /// A person inside <credits>: (kind, role attribute) and the name so far.
+    credit: Option<(String, String)>,
+    credit_text: String,
 }
 
 pub enum Item {
@@ -306,7 +329,7 @@ pub enum Item {
 
 impl<R: BufRead> Scanner<R> {
     pub fn new(input: R) -> Self {
-        Scanner { reader: Reader::from_reader(input), buf: Vec::new(), depth: 0, top: Top::Other, child: None, text: String::new() }
+        Scanner { reader: Reader::from_reader(input), buf: Vec::new(), depth: 0, top: Top::Other, child: None, text: String::new(), credit: None, credit_text: String::new() }
     }
 
     /// The next channel or programme, in the order of the file.
@@ -326,6 +349,10 @@ impl<R: BufRead> Scanner<R> {
                         note_child(&mut self.top, &e);
                         self.child = Some(e.name().as_ref().to_vec());
                         self.text.clear();
+                    } else if self.depth == 3 && self.child.as_deref() == Some(b"credits") && matches!(self.top, Top::Programme(_)) {
+                        let kind = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                        self.credit = Some((kind, attr(&e, b"role").unwrap_or_default()));
+                        self.credit_text.clear();
                     }
                     self.depth += 1;
                 }
@@ -338,7 +365,14 @@ impl<R: BufRead> Scanner<R> {
                 }
                 Event::End(_) => {
                     self.depth = self.depth.saturating_sub(1);
-                    if self.depth == 2 {
+                    if self.depth == 3 {
+                        if let (Some((kind, role)), Top::Programme(p)) = (self.credit.take(), &mut self.top) {
+                            let name = self.credit_text.trim();
+                            if !name.is_empty() && p.credits.len() < MAX_CREDITS {
+                                p.credits.push((kind, name.to_string(), role.trim().to_string()));
+                            }
+                        }
+                    } else if self.depth == 2 {
                         if let Some(name) = self.child.take() {
                             finish_child(&mut self.top, &name, &self.text);
                         }
@@ -347,6 +381,9 @@ impl<R: BufRead> Scanner<R> {
                     }
                 }
                 Event::Text(t) => {
+                    if self.credit.is_some() && self.depth == 4 {
+                        self.credit_text.push_str(&text_of(&t));
+                    }
                     // <rating><value>PG</value></rating>: the value is one level deeper.
                     if self.child.is_some() && (self.depth == 3 || (self.depth == 4 && matches!(self.child.as_deref(), Some(b"rating" | b"video")))) {
                         self.text.push_str(&text_of(&t));
@@ -600,6 +637,17 @@ pub fn rewrite_into<R: BufRead, T: Write>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_credits_first_shown_and_season_episode() {
+        let xml = br#"<tv><programme start="1" stop="2" channel="a"><title>T</title><credits><director>D One</director><actor role="Frank">Tom S</actor><actor>No Role</actor></credits><episode-num system="dd_progid">EP01.0001</episode-num><episode-num system="xmltv_ns">3.6.</episode-num><previously-shown start="20131108"/></programme></tv>"#;
+        let s = scan(xml).unwrap();
+        let p = &s.programmes[0];
+        assert_eq!(p.episode.as_deref(), Some("S04E07"));
+        assert_eq!(p.aired.as_deref(), Some("20131108"));
+        assert_eq!(p.credits, vec![("director".into(), "D One".into(), String::new()), ("actor".into(), "Tom S".into(), "Frank".into()), ("actor".into(), "No Role".into(), String::new())]);
+        assert_eq!(p.title.as_deref(), Some("T"));
+    }
 
     const SAMPLE: &[u8] = include_bytes!("../tests/sample.xml");
 

@@ -153,6 +153,9 @@ impl App {
             s.user = None;
         }
         let secure = headers.get("x-forwarded-proto").and_then(|h| h.to_str().ok()).is_some_and(|p| p.eq_ignore_ascii_case("https"));
+        if admin && !quiet {
+            remember_address(&self.data_dir, headers);
+        }
         Ctx { admin, secure, sid, new_session, user, csrf: s.csrf.clone(), flashes: if quiet { Vec::new() } else { std::mem::take(&mut s.flashes) } }
     }
 
@@ -369,6 +372,25 @@ pub fn json(ctx: &Ctx, status: StatusCode, v: serde_json::Value) -> Response {
 }
 
 /// The site address as the visitor sees it ("http://host:8080"), for guide URLs.
+/// The address an admin last opened EPGarr at, kept in the settings as
+/// `own_address`: guide files built later (Schedules Direct artwork) link to it.
+fn remember_address(data_dir: &Path, headers: &HeaderMap) {
+    static LAST: Mutex<Option<String>> = Mutex::new(None);
+    let addr = base_url(headers);
+    let mut last = LAST.lock().unwrap();
+    if last.as_deref() == Some(addr.as_str()) {
+        return;
+    }
+    if let Ok(conn) = crate::db::open(data_dir) {
+        if conn
+            .execute("INSERT INTO settings (key, value) VALUES ('own_address', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [&addr])
+            .is_ok()
+        {
+            *last = Some(addr);
+        }
+    }
+}
+
 pub fn base_url(headers: &HeaderMap) -> String {
     let host = headers
         .get(header::HOST)
@@ -426,6 +448,11 @@ async fn assets(State(app): State<Shared>, UrlPath(rel): UrlPath<String>) -> Res
 /// Guide files: media servers fetch these directly, no login.
 async fn guide_files(State(app): State<Shared>, UrlPath(rel): UrlPath<String>) -> Response {
     send_file(&app.output_dir.join("guides"), &rel, "no-cache").await
+}
+
+/// Schedules Direct artwork, downloaded at build time (data/sdart).
+async fn sd_art_files(State(app): State<Shared>, UrlPath(rel): UrlPath<String>) -> Response {
+    send_file(&app.data_dir.join("sdart"), &rel, "public, max-age=86400").await
 }
 
 async fn logo_files(State(app): State<Shared>, UrlPath(rel): UrlPath<String>) -> Response {
@@ -630,6 +657,7 @@ pub fn router(app: Shared) -> Router {
         .route("/assets/{*rel}", get(assets))
         .route("/guides/{*rel}", get(guide_files))
         .route("/logos/{*rel}", get(logo_files))
+        .route("/sdart/{*rel}", get(sd_art_files))
         .layer(axum::middleware::map_response(secure))
         .with_state(app)
 }

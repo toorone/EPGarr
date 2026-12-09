@@ -210,6 +210,11 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE guide_programmes ADD COLUMN tags TEXT;
     "#,
+    // 8: first shown, and the cast and crew, for the TV Guide.
+    r#"
+    ALTER TABLE guide_programmes ADD COLUMN aired TEXT;
+    ALTER TABLE guide_programmes ADD COLUMN credits TEXT;
+    "#,
 ];
 
 pub fn open(data_dir: &Path) -> Result<Connection> {
@@ -403,6 +408,10 @@ pub struct GuideProgramme<'a> {
     pub star: Option<&'a str>,
     /// "Live,New", see `xmltv::tag_list`.
     pub tags: Option<&'a str>,
+    /// When it was first shown (<previously-shown start>, or <date>), as in the guide.
+    pub aired: Option<&'a str>,
+    /// The cast and crew as JSON: [[kind, name, role], …].
+    pub credits: Option<&'a str>,
 }
 
 pub const SPOOL_PREFIX: &str = "spool-";
@@ -439,7 +448,7 @@ impl Spool {
         conn.execute_batch(
             "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
              CREATE TABLE p (id INTEGER PRIMARY KEY, channel INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, title TEXT NOT NULL,
-                 sub_title TEXT, episode TEXT, descr TEXT, icon TEXT, rating TEXT, categories TEXT NOT NULL, group_name TEXT, star TEXT, tags TEXT);
+                 sub_title TEXT, episode TEXT, descr TEXT, icon TEXT, rating TEXT, categories TEXT NOT NULL, group_name TEXT, star TEXT, tags TEXT, aired TEXT, credits TEXT);
              BEGIN;",
         )?;
         Ok(Spool { conn, path, pending: 0 })
@@ -455,8 +464,8 @@ impl Spool {
         let cats = serde_json::to_string(&cats)?;
         self.conn
             .prepare_cached(
-                "INSERT INTO p (channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                "INSERT INTO p (channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             )?
             .execute(params![
                 p.channel as i64,
@@ -471,7 +480,9 @@ impl Spool {
                 cats,
                 p.group,
                 p.star,
-                p.tags
+                p.tags,
+                p.aired,
+                p.credits
             ])?;
         self.pending += 1;
         if self.pending >= SPOOL_BATCH {
@@ -530,8 +541,8 @@ pub fn replace_guide(conn: &Connection, guide_id: i64, channels: &[GuideChannel]
             }
         }
         let n = tx.execute(
-            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags)
-             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags
+            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits)
+             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits
              FROM spool.p ORDER BY channel, start, id",
             params![guide_id],
         )?;
@@ -929,6 +940,8 @@ mod tests {
             group: Some("Movie"),
             star: None,
             tags: Some("Live"),
+            aired: None,
+            credits: None,
         };
         let dir = std::env::temp_dir().join(format!("epgarr-spool-{}", std::process::id()));
         let fill = |list: &[&'static str]| {
@@ -981,7 +994,7 @@ mod tests {
         let mut sp = Spool::create(&dir).unwrap();
         let add = |sp: &mut Spool, channel: usize, start: i64, stop: i64, group: Option<&str>| {
             sp.add(&GuideProgramme { channel, start, stop, title: "T", sub_title: None, episode: None, desc: None, icon: None, rating: None,
-                categories: &[], extra_category: None, group, star: None, tags: None }).unwrap()
+                categories: &[], extra_category: None, group, star: None, tags: None, aired: None, credits: None }).unwrap()
         };
         // Out of order; no stop: the next start, or half an hour (the last one, or the next starts at the same time).
         add(&mut sp, 0, 5000, 0, Some("News"));

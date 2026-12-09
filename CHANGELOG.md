@@ -4,6 +4,23 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.8 — 2026-12-09: Schedules Direct details in the TV Guide and the guide files
+
+### Added
+- Guides from Schedules Direct now have the **cast and crew** (director,
+  actors with their characters, writers, producers, hosts) and the show's or
+  film's **artwork** in the guide file, for your media server. The pictures
+  are downloaded once into data/sdart and served by EPGarr at /sdart/…, since
+  Schedules Direct's own picture links need your account (at most 300 new
+  pictures a build, because of Schedules Direct's daily limit).
+- TV Guide: the programme details show **First aired** and the **cast and
+  crew**, from any guide that has them.
+
+### Changed
+- Season and episode numbers (S04E07) are shown even when a guide lists
+  another numbering first, and Schedules Direct guides now list season and
+  episode first, so media servers use them.
+
 ## 0.15.7 — 2026-12-09: Schedules Direct in Add a guide
 
 ### Added
