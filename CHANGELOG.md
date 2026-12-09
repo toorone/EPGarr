@@ -4,6 +4,13 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.7 — 2026-12-09: Schedules Direct in Add a guide
+
+### Added
+- Guides › Add a guide › Public guides: **Schedules Direct** is now one of the
+  sites. It lists the lineups in your Schedules Direct account; click one to
+  make a guide from it. Without an account it tells you where to add one.
+
 ## 0.15.6 — 2026-12-09: Cancel while setting up the authenticator app
 
 ### Fixed

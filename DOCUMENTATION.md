@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.6**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.7**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.6`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.7`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -265,7 +265,7 @@ Guides › **XML Guides**. Every guide has its own source and settings, and is i
 |---|---|
 | Name | Up to 60 characters, and unique. The address is made from it: `US Locals!` becomes `guides/us-locals.xml`. |
 | Source address | An http(s) address of an XMLTV file, plain or gzipped, or a file on the server (below). **Test source** downloads it and says how many channels and programmes it has. Also `sd:<lineup>` and `gn:<file>`, which **Make a guide** on Local Lineup fills in (see [Guides from Schedules Direct](#guides-from-schedules-direct-and-gracenote-ids)). |
-| Public guides | Free guides from epgshare01, iptv-epg.org and epg.guru. Choose a site, filter, and click one: its address is filled in. Ones you already use are marked. |
+| Public guides | Free guides from epgshare01, iptv-epg.org and epg.guru, and **Schedules Direct**: the lineups in your Schedules Direct account (Settings › Lineups; add lineups on Guides › Local Lineup). Choose a site, filter, and click one: its address is filled in (`sd:<lineup>` for Schedules Direct). Ones you already use are marked. |
 | Days to keep | Leaves out programmes that start later than this many days from now. Empty or 0 keeps everything; at most 60. |
 | Rebuild every (hours) | 0.5 to 168. Empty uses the default in Settings › Advanced. |
 | Logo country | Used for channels whose id does not end in a country (like `.us`). Default: the one in Settings › Channel logos. |

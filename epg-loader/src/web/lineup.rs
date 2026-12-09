@@ -73,6 +73,19 @@ async fn sd_lists(s: &HashMap<String, String>, zip: &str) -> Result<(Vec<SdLineu
     Ok((account, at_zip))
 }
 
+/// The lineups in your Schedules Direct account, for the Add a guide dialog.
+pub async fn sd_account_list(app: &Shared) -> Result<Vec<SdLineup>, String> {
+    let s = settings(app);
+    if sd_account(&s).is_none() {
+        return Err("Add your Schedules Direct account in Settings › Lineups first (a paid subscription at schedulesdirect.org). Then the lineups in it are listed here; add lineups to it on Guides › Local Lineup.".into());
+    }
+    let (account, _) = sd_lists(&s, "").await?;
+    if account.is_empty() {
+        return Err("Your Schedules Direct account has no lineups yet: add one on Guides › Local Lineup (find your zip code, choose a provider, Add to my account).".into());
+    }
+    Ok(account)
+}
+
 /// The channels for the saved choice, and notes about what could not be had.
 async fn channels(app: &Shared, s: &HashMap<String, String>, c: &Choice) -> (Vec<Chan>, Vec<String>) {
     let key = format!("{}|{}|{}|{}", c.zip, c.km, c.provider, c.national);

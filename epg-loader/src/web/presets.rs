@@ -169,8 +169,19 @@ pub async fn get(State(app): State<Shared>, headers: HeaderMap, axum::extract::Q
     if !ctx.admin {
         return json(&ctx, StatusCode::FORBIDDEN, json!({ "error": "Only admins can do that." }));
     }
+    // Schedules Direct: the lineups in your account (sd:<lineup> sources).
+    if q.get("provider").is_some_and(|x| x == "sd") {
+        return match super::lineup::sd_account_list(&app).await {
+            Ok(list) => {
+                let results: Vec<Value> = list.into_iter().map(|l| json!({ "name": l.name, "url": format!("sd:{}", l.id), "note": format!("{} · {}", l.transport, l.location) })).collect();
+                json(&ctx, StatusCode::OK, json!({ "provider": "Schedules Direct", "page": "https://www.schedulesdirect.org/", "results": results }))
+            }
+            Err(e) => json(&ctx, StatusCode::OK, json!({ "error": e })),
+        };
+    }
     let Some(p) = PROVIDERS.iter().find(|p| q.get("provider").is_some_and(|x| x == p.id)) else {
-        let list: Vec<Value> = PROVIDERS.iter().map(|p| json!({ "id": p.id, "name": p.name, "page": p.page })).collect();
+        let mut list: Vec<Value> = PROVIDERS.iter().map(|p| json!({ "id": p.id, "name": p.name, "page": p.page })).collect();
+        list.push(json!({ "id": "sd", "name": "Schedules Direct", "page": "https://www.schedulesdirect.org/" }));
         return json(&ctx, StatusCode::OK, json!({ "providers": list }));
     };
     let now = crate::timeutil::now_unix();
