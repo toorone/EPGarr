@@ -6,7 +6,7 @@
       function show(name) {
         var found = false;
         panels.forEach(function (p) { var on = p.id === name; p.hidden = !on; found = found || on; });
-        if (!found) { return show('artwork'); }
+        if (!found) { return show(name === 'schedule' ? 'advanced' : 'artwork'); }
         tabs.forEach(function (t) { t.classList.toggle('active', t.dataset.tab === name); t.setAttribute('aria-current', t.dataset.tab === name ? 'page' : 'false'); });
         // On a narrow screen the tabs scroll sideways: keep the chosen one in view.
         var nav = form.querySelector('.set-tabs'), cur = form.querySelector('.set-tabs a.active');

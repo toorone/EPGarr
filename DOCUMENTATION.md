@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.1**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.2**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -102,7 +102,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.1`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.2`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -141,7 +141,7 @@ Notes:
 
 The menu on the left: **Dashboard**, **TV Guide**, **Activity**, **Guides**, **Settings**. Viewers only have the TV Guide.
 
-- **Guides** shows an arrow when you point at it, and a list to its right with its two pages: **XML Guides** and **Local Lineup**. Clicking Guides itself opens XML Guides. On both pages, tabs at the top switch between them (on a phone, where nothing can be pointed at, these tabs are the way).
+- **Guides** shows an arrow when you point at it, and a list to its right with its two pages: **XML Guides** and **Local Lineup**. Clicking Guides itself opens XML Guides. On a phone, where nothing can be pointed at, tabs at the top of both pages switch between them instead.
 
 - The **Activity** entry lights up while something runs.
 - Above your name: the **version** (it links to the changelog) and **Live**. When a newer release is out, the version turns into "v… available".
@@ -266,7 +266,7 @@ Guides › **XML Guides**. Every guide has its own source and settings, and is i
 | Source address | An http(s) address of an XMLTV file, plain or gzipped, or a file on the server (below). **Test source** downloads it and says how many channels and programmes it has. Also `sd:<lineup>` and `gn:<file>`, which **Make a guide** on Local Lineup fills in (see [Guides from Schedules Direct](#guides-from-schedules-direct-and-gracenote-ids)). |
 | Public guides | Free guides from epgshare01, iptv-epg.org and epg.guru. Choose a site, filter, and click one: its address is filled in. Ones you already use are marked. |
 | Days to keep | Leaves out programmes that start later than this many days from now. Empty or 0 keeps everything; at most 60. |
-| Rebuild every (hours) | 0.5 to 168. Empty uses the default in Settings › Schedule. |
+| Rebuild every (hours) | 0.5 to 168. Empty uses the default in Settings › Advanced. |
 | Logo country | Used for channels whose id does not end in a country (like `.us`). Default: the one in Settings › Channel logos. |
 | Build this guide on the schedule | Off: it is neither built on the schedule nor with Build all. |
 
@@ -289,16 +289,23 @@ A new name means a new address. The form warns you before saving. The old addres
 
 ### Local Lineup
 
-Guides › **Local Lineup** (admins). Enter a US zip code and see the channels you can get there, how each is found in your guides, and an M3U and XMLTV for them.
+Guides › **Local Lineup** (admins). Enter a US zip code and see the channels you can get there, how each is found in your guides, and an M3U and XMLTV for them. The page goes in three steps.
+
+**1 · Area**
 
 | Field | Meaning |
 |---|---|
 | Zip code | 5 digits. Its location comes from the Census Bureau's list of zip code areas (downloaded once, kept a year in `data/cache`). A zip code where nobody lives (a P.O. box only) is not in it: use one nearby. |
-| Distance (over the air) | 25, 50 (default), 75 or 100 miles around the zip code. |
-| Provider | **Over the air**, a **Schedules Direct** lineup (with an account, see below), or a **Gracenote-ID file** in `data/sources`. |
+| Distance for antenna stations | 25, 50 (default), 75 or 100 miles around the zip code. |
 | Add national networks | Adds a built-in list of 76 well-known US cable networks (CNN, ESPN, HGTV…). |
 
-**Find channels** saves these and shows the list; **Refresh** fetches it again (a lineup is otherwise kept in memory for an hour).
+**Find providers** saves these and lists the providers there.
+
+**2 · Provider**: **Over the air**, the **Schedules Direct** lineups at the zip code and in your account (with an account, see below; those in your account are marked), and each **Gracenote-ID file** in `data/sources`. Type in **Search providers** to narrow the list (e.g. `comcast`, `satellite`, `antenna`), choose one and press **Show channels**.
+
+**3 · Channels**: the totals (channels, found, fuzzy, not found), a search box and **All / Found / Fuzzy / Not found** to narrow the table, and the table itself.
+
+**Refresh** at the top fetches the providers and channels again (they are otherwise kept in memory for an hour).
 
 **Where the channels come from**
 
@@ -338,7 +345,7 @@ A Gracenote-ID guide needs a Schedules Direct account too: Schedules Direct is w
 
 ## 10. Settings
 
-The sections are tabs across the top: Artwork & info, Channel logos, Schedule, Lineups, Users, Backups, Advanced. Changes are saved with the **Save settings** bar that appears at the bottom as soon as something changed ("You have unsaved changes", with **Discard**). They apply from the next build. Saving also tests the internet connection, the TMDB key and the first guide's source (see Advanced).
+The sections are tabs across the top: Artwork & info, Channel logos, Lineups, Users, Backups, Advanced. Changes are saved with the **Save settings** bar that appears at the bottom as soon as something changed ("You have unsaved changes", with **Discard**). They apply from the next build. Saving also tests the internet connection, the TMDB key and the first guide's source (see Advanced).
 
 ### Artwork & info
 
@@ -363,10 +370,6 @@ Titles already looked up are kept per language and rating country; changing eith
 | Fill in missing logos from tv-logos, then iptv-org | on | Logos in the source are always kept |
 | Default logo country | United States | For channels whose id has no country |
 
-### Schedule
-
-**Rebuild every (hours)**: 12 by default, 0.5 to 168, for guides without a time of their own.
-
 ### Lineups
 
 For [Local Lineup](#local-lineup). Over-the-air stations need nothing here.
@@ -389,6 +392,7 @@ See [Backups and restoring](#16-backups-and-restoring).
 
 - **Program**: version and database version. **Check now** asks GitHub for the newest release at once. **Check GitHub for new versions** does so every hour and when someone logs in; only the version number is fetched.
 - **System checks**: program, scheduler, data volume, and the result of the last connection tests.
+- **Schedule**: **Rebuild guides every (hours)**, 12 by default, 0.5 to 168, for guides without a time of their own.
 - **Allow LAN sources**: off by default. Off, sources are only downloaded from the internet: addresses of your own network or this server are refused, however they are written, also when a name or a redirect leads there. Turn it on if a source is a device at home. Restoring a backup never turns it on.
 - **Folders in the container**.
 
@@ -490,7 +494,7 @@ Add users, change passwords, make someone admin or viewer, disable, enable or de
 
 ### Two-factor sign-in
 
-Every user (viewers too) can turn it on under **Your account** (click your name at the bottom of the menu). Then the password alone is not enough: a second step follows on its own page. It has to be done within 5 minutes, with at most 5 wrong tries; then you log in again.
+Every user (viewers too) can turn it on under **Your account** (click your name at the bottom of the menu). Admins also find it at the top of Settings › Users: **Set up two-factor sign-in** (or **Manage two-factor sign-in** once it is on), and **Set up** in their own row of the users table. Then the password alone is not enough: a second step follows on its own page. It has to be done within 5 minutes, with at most 5 wrong tries; then you log in again.
 
 **Authenticator app (TOTP).** **Set up an authenticator app** shows a QR code and the key as text, for any app that makes 6-digit codes every 30 seconds (Google or Microsoft Authenticator, 1Password, Bitwarden, Aegis…). Enter a code to turn it on. A code works once; one 30 seconds early or late is accepted. Check the time on the phone if codes are refused.
 

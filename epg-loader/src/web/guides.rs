@@ -99,7 +99,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 /// The two pages under Guides in the menu, as tabs at the top (for touch screens, where there is no hover).
 pub fn guides_tabs(on: &str) -> String {
     let t = |key: &str, label: &str| format!(r#"<a href="{key}"{cur}>{label}</a>"#, cur = if key == on { r#" class="active" aria-current="page""# } else { "" });
-    format!(r#"<nav class="page-tabs" aria-label="Guides">{}{}</nav>"#, t("guides", "XML Guides"), t("lineup", "Local Lineup"))
+    format!(r#"<nav class="page-tabs phone-only" aria-label="Guides">{}{}</nav>"#, t("guides", "XML Guides"), t("lineup", "Local Lineup"))
 }
 
 fn render(app: &Shared, ctx: &Ctx, headers: &HeaderMap, guides: &[db::Guide], open: Option<serde_json::Value>) -> String {

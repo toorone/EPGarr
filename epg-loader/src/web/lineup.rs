@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use super::common::settings;
-use super::html::{csrf_field, esc, icon, page};
+use super::html::{csrf_field, esc, page};
 use super::{auth, html_page, read_post, redirect, with_cookie, Ctx, Shared};
 use crate::lineup::{self, Chan, Kind, Match, SdLineup, Status};
 use crate::timeutil;
@@ -160,25 +160,31 @@ fn guide_channels(app: &Shared) -> Vec<lineup::GuideChan> {
 }
 
 fn provider_options(c: &Choice, files: &[String], account: &[SdLineup], at_zip: &[SdLineup]) -> String {
-    let opt = |v: &str, label: &str| format!(r#"<option value="{}"{}>{}</option>"#, esc(v), if c.provider == v { " selected" } else { "" }, esc(label));
-    let mut o = opt("ota", "Over the air (FCC stations near the zip code)");
-    let mut sd = String::new();
+    let row = |v: &str, name: &str, kind: &str, detail: &str, badge: &str| {
+        format!(
+            r#"<label class="ln-prov" data-q="{q}"><input type="radio" name="provider" value="{v}"{chk}><span class="ln-prov-main"><strong>{name}</strong><span class="muted">{detail}</span></span><span class="ln-prov-kind">{badge}{kind}</span></label>"#,
+            q = esc(&format!("{name} {kind} {detail}").to_lowercase()),
+            v = esc(v),
+            chk = if c.provider == v { " checked" } else { "" },
+            name = esc(name),
+            detail = esc(detail),
+            kind = esc(kind),
+        )
+    };
+    let mut o = row("ota", "Over the air", "Antenna", "FCC stations near the zip code", "");
     let mut seen = HashSet::new();
     for l in account.iter().chain(at_zip) {
         if seen.insert(l.id.clone()) {
-            let mark = if account.iter().any(|a| a.id == l.id) { " · in your account" } else { "" };
-            sd.push_str(&opt(&format!("sd:{}", l.id), &format!("{} ({}{}{})", l.name, l.transport, if l.location.is_empty() { String::new() } else { format!(", {}", l.location) }, mark)));
+            let badge = if account.iter().any(|a| a.id == l.id) { r#"<span class="pill pill-ok">In your account</span> "# } else { "" };
+            let detail = if l.location.is_empty() { l.id.clone() } else { format!("{} · {}", l.location, l.id) };
+            o.push_str(&row(&format!("sd:{}", l.id), &l.name, &l.transport, &detail, badge));
         }
     }
     if let Some(id) = c.provider.strip_prefix("sd:").filter(|id| !seen.contains(*id)) {
-        sd.push_str(&opt(&c.provider, id));
+        o.push_str(&row(&c.provider, id, "Schedules Direct", id, ""));
     }
-    if !sd.is_empty() {
-        o.push_str(&format!(r#"<optgroup label="Schedules Direct">{sd}</optgroup>"#));
-    }
-    if !files.is_empty() {
-        let f: String = files.iter().map(|n| opt(&format!("gn:{n}"), n)).collect();
-        o.push_str(&format!(r#"<optgroup label="Gracenote-ID file in /data/sources">{f}</optgroup>"#));
+    for n in files {
+        o.push_str(&row(&format!("gn:{n}"), n, "Gracenote-ID file", "In /data/sources", ""));
     }
     o
 }
@@ -220,7 +226,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
             };
             let detail = [ch.network.as_str(), ch.city.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ");
             format!(
-                r#"<tr><td><input type="checkbox" name="keep" value="{id}" aria-label="Include {name}"{chk}></td><td class="num">{num}</td><td><strong>{name}</strong>{call}</td><td><code>{id}</code></td><td class="muted">{detail}</td><td>{kind}</td><td>{status}</td></tr>"#,
+                r#"<tr data-st="{st}" data-q="{q}"><td><input type="checkbox" name="keep" value="{id}" aria-label="Include {name}"{chk}></td><td class="num">{num}</td><td><strong>{name}</strong>{call}</td><td><code>{id}</code></td><td class="muted">{detail}</td><td>{kind}</td><td>{status}</td></tr>"#,
                 id = esc(&ch.tvg_id),
                 chk = if c.skip.contains(&ch.tvg_id) { "" } else { " checked" },
                 num = esc(&ch.number),
@@ -228,6 +234,8 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
                 call = if !ch.callsign.is_empty() && ch.callsign != ch.name { format!(r#" <span class="muted">{}</span>"#, esc(&ch.callsign)) } else { String::new() },
                 detail = esc(&detail),
                 kind = esc(ch.kind.map_or("", Kind::label)),
+                st = match m { Some(m) if m.status == Status::Found => "found", Some(_) => "fuzzy", None => "none" },
+                q = esc(&format!("{} {} {} {} {}", ch.number, ch.name, ch.callsign, ch.tvg_id, ch.network).to_lowercase()),
             )
         })
         .collect();
@@ -249,38 +257,52 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
     } else {
         String::new()
     };
-    let results = if c.zip.is_empty() && c.provider == "ota" {
-        r#"<div class="card"><p class="muted mt0">Enter your zip code above to see the channels there.</p></div>"#.to_string()
+    let results = if c.zip.is_empty() {
+        String::new()
     } else if chans.is_empty() {
-        r#"<div class="card"><p class="muted mt0">No channels.</p></div>"#.to_string()
+        r#"<div class="card"><h2>3 · Channels</h2><p class="muted">No channels for this provider.</p></div>"#.to_string()
     } else {
         format!(
-            r#"<div class="card"><div class="hero-head"><h2>{tv}Channels <span class="muted">{n}</span></h2><div class="head-actions"><a class="button secondary" href="lineup/export.m3u" download>Export M3U</a><a class="button secondary" href="lineup/export.xml" download>Export XMLTV</a>{build_btn}</div></div>
-<p class="ln-sum"><span class="pill pill-ok">{found} found in your guides</span> <span class="pill pill-warn">{fuzzy} fuzzy</span> <span class="pill pill-off">{missing} not found</span></p>
-<p class="hint">The exports have the ticked channels; the XMLTV has the programmes of those found in your guides (fuzzy ones too), with these ids. Channels without a number (some low-power stations and the national networks) are left out of the M3U when the stream address needs {{number}}.</p>
-<form method="post" id="ln-form">{csrf}<input type="hidden" name="action" value="keep"><div class="table-scroll"><table class="compact ln-table"><thead><tr><th><input type="checkbox" id="ln-all" aria-label="All channels" title="All"></th><th class="num">No.</th><th>Channel</th><th>tvg-id</th><th>Network</th><th>Type</th><th>In your guides</th></tr></thead><tbody>{rows}</tbody></table></div><div class="form-actions"><button>Save choices</button></div></form>
+            r#"<div class="card"><div class="hero-head"><h2>3 · Channels</h2><div class="head-actions"><a class="button secondary" href="lineup/export.m3u" download>Export M3U</a><a class="button secondary" href="lineup/export.xml" download>Export XMLTV</a>{build_btn}</div></div>
+<div class="stat-bar ln-stats"><span><b>{n}</b> channels</span><span><b class="ok-text">{found}</b> found in your guides</span><span><b class="warn-text">{fuzzy}</b> fuzzy match</span><span><b>{missing}</b> not found</span></div>
+<div class="ln-tools"><input type="search" id="ln-q" placeholder="Search channels…" aria-label="Search channels"><div class="seg" role="group" aria-label="Show"><button type="button" class="ln-f active" data-f="">All</button><button type="button" class="ln-f" data-f="found">Found</button><button type="button" class="ln-f" data-f="fuzzy">Fuzzy</button><button type="button" class="ln-f" data-f="none">Not found</button></div></div>
+<form method="post" id="ln-form">{csrf}<input type="hidden" name="action" value="keep"><div class="table-scroll"><table class="compact ln-table"><thead><tr><th><input type="checkbox" id="ln-all" aria-label="All channels" title="All"></th><th class="num">No.</th><th>Channel</th><th>tvg-id</th><th>Network</th><th>Type</th><th>In your guides</th></tr></thead><tbody>{rows}</tbody></table></div>
+<p class="hint">Untick channels to leave them out of the exports, then save. The XMLTV has the programmes of the channels found in your guides (fuzzy ones too). Channels without a number (some low-power stations, the national networks) are left out of the M3U when the stream address needs {{number}}.</p>
+<div class="form-actions"><button>Save choices</button></div></form>
 <form method="post" id="ln-guide">{csrf}<input type="hidden" name="action" value="make_guide"></form></div>"#,
-            tv = icon("tv"),
             n = chans.len(),
         )
     };
+    let has_sd = sd_account(&s).is_some();
+    let prov_card = if c.zip.is_empty() {
+        r#"<div class="card ln-step ln-wait"><h2>2 · Provider</h2><p class="muted">Enter a zip code first: then the providers there are listed here.</p></div>"#.to_string()
+    } else {
+        format!(
+            r#"<form method="post" class="card ln-step" id="ln-pick">{csrf}<input type="hidden" name="action" value="provider"><h2>2 · Provider</h2>
+<input type="search" id="ln-prov-q" placeholder="Search providers (e.g. Comcast, DirecTV, antenna)…" aria-label="Search providers">
+<div class="ln-provs" id="ln-provs">{providers}</div><p class="muted ln-none" id="ln-prov-none" hidden>No provider matches.</p>
+{sd_hint}
+<div class="form-actions"><button>Show channels</button></div></form>"#,
+            providers = provider_options(&c, &files, &account, &at_zip),
+            sd_hint = if has_sd { String::new() } else { r#"<p class="hint">Cable and satellite providers are listed with a Schedules Direct account (<a href="settings#lineups">Settings › Lineups</a>). A Gracenote-ID file in /data/sources is listed too.</p>"#.to_string() },
+        )
+    };
     let body = format!(
-        r#"{tabs}<div class="card"><div class="hero-head"><h2>{pin}Local Lineup</h2><div class="head-actions"><form method="post" class="inline">{csrf}<input type="hidden" name="action" value="refresh"><button class="ghost" title="Fetch the lineup again">Refresh</button></form></div></div>
-<p class="hint mt0">The channels at a US zip code: over-the-air stations from the FCC's public data, well-known national networks, or an exact lineup from Schedules Direct or a Gracenote-ID file (Settings › Lineups).</p>
-<form method="post" id="ln-find">{csrf}<input type="hidden" name="action" value="find"><div class="row"><div><label for="ln-zip">Zip code</label><input type="text" id="ln-zip" name="zip" value="{zip}" inputmode="numeric" pattern="[0-9]{{5}}" maxlength="5" class="short" required></div>
-<div><label for="ln-km">Distance (over the air)</label><select id="ln-km" name="km">{kms}</select></div>
-<div><label for="ln-prov">Provider</label><select id="ln-prov" name="provider">{providers}</select></div></div>
+        r#"{tabs}<div class="set-panel-head"><h2>Local Lineup</h2><form method="post" class="inline">{csrf}<input type="hidden" name="action" value="refresh"><button class="secondary" title="Fetch the providers and channels again">Refresh</button></form></div>
+<p class="hint mt0">See the channels at a US zip code, how each is found in your guides, and export them as M3U and XMLTV.</p>
+<div class="ln-steps"><form method="post" id="ln-find" class="card ln-step">{csrf}<input type="hidden" name="action" value="find"><h2>1 · Area</h2>
+<label for="ln-zip">Zip code</label><input type="text" id="ln-zip" name="zip" value="{zip}" inputmode="numeric" pattern="[0-9]{{5}}" maxlength="5" class="short" required>
+<label for="ln-km">Distance for antenna stations</label><select id="ln-km" name="km">{kms}</select>
 <label class="check"><input type="checkbox" name="national" value="1"{nat}> Add national networks (CNN, ESPN, HGTV…)</label>
-<div class="form-actions"><button>Find channels</button></div></form></div>
+<div class="form-actions"><button>Find providers</button></div></form>
+{prov_card}</div>
 {note_html}{extra}{results}<script src="assets/page-lineup.js?v={v}"></script>"#,
         tabs = super::guides::guides_tabs("lineup"),
-        pin = icon("pin"),
         zip = esc(&c.zip),
         kms = [(40, "25 miles"), (80, "50 miles"), (120, "75 miles"), (160, "100 miles")]
             .iter()
             .map(|(k, l)| format!(r#"<option value="{k}"{}>{l}</option>"#, if c.km == *k { " selected" } else { "" }))
             .collect::<String>(),
-        providers = provider_options(&c, &files, &account, &at_zip),
         nat = if c.national { " checked" } else { "" },
         v = env!("CARGO_PKG_VERSION"),
     );
@@ -317,10 +339,19 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Reque
                 return redirect(&ctx, "lineup");
             }
             let km = f.get("km").parse::<u32>().ok().filter(|k| (10..=200).contains(k)).unwrap_or(lineup::DEFAULT_RADIUS_KM);
-            let p = f.get("provider");
+            let p = if f.has("provider") { f.get("provider") } else { s.get("lineup_provider").cloned().unwrap_or_else(|| "ota".into()) };
             let p = if p == "ota" || p.starts_with("sd:") && p.len() < 70 || p.starts_with("gn:") && lineup::id_file_path(&app.data_dir, &p[3..]).is_some() { p } else { "ota".into() };
             let kv = [("lineup_zip", zip), ("lineup_radius", km.to_string()), ("lineup_provider", p), ("lineup_national", if f.has("national") { "1" } else { "0" }.into())];
             if let Err(e) = save(&app, &kv) {
+                app.flash(&ctx, "error", format!("Could not save: {e}"));
+            }
+        }
+        "provider" => {
+            let p = f.get("provider");
+            let ok = p == "ota" || p.starts_with("sd:") && p.len() < 70 || p.starts_with("gn:") && lineup::id_file_path(&app.data_dir, &p[3..]).is_some();
+            if !ok {
+                app.flash(&ctx, "error", "Choose a provider.");
+            } else if let Err(e) = save(&app, &[("lineup_provider", p)]) {
                 app.flash(&ctx, "error", format!("Could not save: {e}"));
             }
         }

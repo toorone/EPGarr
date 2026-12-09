@@ -493,6 +493,19 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         format!("Saved key {} · leave blank to keep it", key_hint(&saved_key))
     };
 
+    let my_user = auth::users(&app.data_dir).into_iter().find(|u| u.username.eq_ignore_ascii_case(&me));
+    let my_2fa_on = my_user.as_ref().is_some_and(super::mfa::enabled);
+    let my_2fa_text = match my_user.as_ref() {
+        Some(u) if super::mfa::enabled(u) => {
+            let what = match (u.totp.is_some(), !u.passkeys.is_empty()) {
+                (true, true) => format!("On: authenticator app and {} security key{}.", u.passkeys.len(), if u.passkeys.len() == 1 { "" } else { "s" }),
+                (true, false) => "On: authenticator app.".to_string(),
+                _ => format!("On: {} security key{} or passkey{}.", u.passkeys.len(), if u.passkeys.len() == 1 { "" } else { "s" }, if u.passkeys.len() == 1 { "" } else { "s" }),
+            };
+            format!(r#"<span class="pill pill-ok">On</span> <span class="muted">{}</span>"#, esc(&what))
+        }
+        _ => r#"<span class="pill pill-off">Off</span> <span class="muted">Protect your login with an authenticator app or a security key or passkey.</span>"#.to_string(),
+    };
     let user_rows: String = auth::users(&app.data_dir)
         .iter()
         .map(|u| {
@@ -519,7 +532,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
             };
             format!(
                 r#"<tr><td><strong>{name}</strong>{you}</td><td>{role}</td><td>{last}</td><td>{fa}</td><td>{status}</td><td class="row-actions"><button type="button" class="ghost" data-pw="{name}">Change password</button>{mfa}{actions}</td></tr>"#,
-                fa = if super::mfa::enabled(u) { format!(r#"<span class="pill pill-ok">{}</span>"#, super::mfa::summary(u)) } else { r#"<span class="muted">Off</span>"#.into() },
+                fa = if super::mfa::enabled(u) { format!(r#"<span class="pill pill-ok">{}</span>"#, super::mfa::summary(u)) } else if is_me { r#"<a href="account">Set up</a>"#.into() } else { r#"<span class="muted">Off</span>"#.into() },
                 you = if is_me { r#" <span class="muted">(you)</span>"# } else { "" },
                 role = if u.role == "admin" { "Admin" } else { "Viewer" },
                 last = if u.last_login > 0 { esc(&when_long(u.last_login)) } else { r#"<span class="muted">never</span>"#.into() },
@@ -599,11 +612,6 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <select id="logo_country" name="logo_country">{logo_country}</select>
 <p class="hint">Used when a channel id has no country.</p>
 </section>
-<section class="card set-panel" id="schedule"><h2>Schedule</h2>
-<label for="refresh_hours">Rebuild every (hours)</label>
-<input type="number" id="refresh_hours" name="refresh_hours" min="0.5" max="168" step="0.5" value="{refresh_hours}" required class="short">
-<p class="hint">Default for every guide; a guide can set its own on the <a href="guides">Guides</a> page.</p>
-</section>
 <section class="card set-panel" id="lineups"><h2>Lineups</h2>
 <p class="hint mt0">For <a href="lineup">Local Lineup</a>. Over-the-air stations come from the FCC and need nothing here.</p>
 <h3 class="adv-h">Schedules Direct</h3>
@@ -618,6 +626,8 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <p class="hint">Made for each channel. {{number}} is the channel number, also {{callsign}}, {{id}} (e.g. WGNTV.us), {{station}} (Gracenote id) and {{name}}. The default fits an HDHomeRun. Channels from a Gracenote-ID file with their own address keep it.</p>
 </section>
 <section class="card set-panel" id="users"><h2>Users</h2>
+<div class="my-2fa"><div><h3 class="adv-h">Your two-factor sign-in</h3><p class="mt0">{my_2fa}</p></div><a class="button{my_2fa_cls}" href="account">{my_2fa_btn}</a></div>
+<h3 class="adv-h">All users</h3>
 <div class="table-scroll"><table class="compact users-table"><thead><tr><th>Username</th><th>Role</th><th>Last login</th><th title="Two-factor sign-in">2FA</th><th>Status</th><th></th></tr></thead><tbody data-live="users">{user_rows}</tbody></table></div>
 <div class="user-pw" id="user-pw" hidden><h3 class="adv-h">Change password for <span id="user-pw-name"></span></h3>
 <input form="user-setpw" type="hidden" name="username" id="user-pw-user">
@@ -644,6 +654,10 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <label class="check"><input type="checkbox" name="update_check" value="1"{c_update}> Check GitHub for new versions</label>
 <p class="hint">Every hour and when someone logs in. When a newer version is out, the version at the bottom of the menu lights up. Only the version number is fetched; nothing is sent.</p>
 <details class="adv-checks" id="adv-checks"{open}><summary>System checks · <span class="{bad_cls}" data-live="chk-n">{bad_text}</span></summary><ul class="adv-check-list" data-live="chk">{check_items}</ul></details>
+<h3 class="adv-h">Schedule</h3>
+<label for="refresh_hours">Rebuild guides every (hours)</label>
+<input type="number" id="refresh_hours" name="refresh_hours" min="0.5" max="168" step="0.5" value="{refresh_hours}" required class="short">
+<p class="hint">Default for every guide; a guide can set its own time on <a href="guides">XML Guides</a>.</p>
 <h3 class="adv-h">Sources</h3>
 <label class="check"><input type="checkbox" name="allow_lan_sources" value="1"{c_lan}> Allow LAN sources</label>
 <p class="hint">Off: guides are only downloaded from the internet, and addresses in your network or on this server are refused, also after a redirect. Turn it on if a source is a device at home. Guide files on the server go in /data/sources.</p>
@@ -655,6 +669,9 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 </form>
 {sig}<script src="assets/page-settings.js?v={version}"></script>"##,
         tabs_nav = tabs_nav(),
+        my_2fa = my_2fa_text,
+        my_2fa_cls = if my_2fa_on { " secondary" } else { "" },
+        my_2fa_btn = if my_2fa_on { "Manage two-factor sign-in" } else { "Set up two-factor sign-in" },
         sd_user = esc(&v("sd_username", "")),
         sd_ph = if s.get("sd_password").is_some_and(|p| !p.is_empty()) { "Saved · leave blank to keep it" } else { "" },
         sd_clear = if s.get("sd_password").is_some_and(|p| !p.is_empty()) { r#"<label class="check"><input type="checkbox" name="clear_sd" value="1"> Remove the saved account</label>"# } else { "" },
@@ -697,7 +714,6 @@ pub fn tabs_nav() -> String {
     let sections = [
         ("artwork", "grid", "Artwork &amp; info"),
         ("logos", "tv", "Channel logos"),
-        ("schedule", "history", "Schedule"),
         ("lineups", "pin", "Lineups"),
         ("users", "user", "Users"),
         ("backups", "history", "Backups"),

@@ -4,6 +4,27 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.2 — 2026-12-09: menu, Local Lineup and Settings tidied up
+
+### Changed
+- **Local Lineup** goes in three steps: **1 · Area** (zip code, distance,
+  national networks) and **2 · Provider** side by side, then **3 ·
+  Channels**. The providers at the zip code are a list with **Search
+  providers**; the channels have totals, a search box and All / Found / Fuzzy
+  / Not found.
+- The XML Guides and Local Lineup pages no longer have tabs at the top: the
+  menu's Guides flyout has them. On phones, which have no flyout, the tabs
+  stay.
+- **Settings** uses the whole width of the page, and its tabs fill the bar.
+- The **Schedule** tab is gone: **Rebuild guides every (hours)** is now in
+  Settings › Advanced.
+- Settings › Users shows **your own two-factor sign-in** at the top, with
+  **Set up two-factor sign-in** (or Manage); your row in the table has a
+  **Set up** link too.
+
+### Fixed
+- On the TV Guide, the Guides flyout in the menu was hidden behind the guide.
+
 ## 0.15.1 — 2026-12-09: security policy and code scanning
 
 ### Added
