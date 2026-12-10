@@ -680,7 +680,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <h3 class="adv-h">Schedule</h3>
 <label for="refresh_hours">Rebuild guides every (hours)</label>
 <input type="number" id="refresh_hours" name="refresh_hours" min="0.5" max="168" step="0.5" value="{refresh_hours}" required class="short">
-<p class="hint">Default for every guide; a guide can set its own time on <a href="guides">XML Guides</a>.</p>
+<p class="hint">Default for every guide; a guide can set its own time on <a href="guides">XML Lineup</a>.</p>
 <h3 class="adv-h">Sources</h3>
 <label class="check"><input type="checkbox" name="allow_lan_sources" value="1"{c_lan}> Allow LAN sources</label>
 <p class="hint">Off: guides are only downloaded from the internet, and addresses in your network or on this server are refused, also after a redirect. Turn it on if a source is a device at home. Guide files on the server go in /data/sources.</p>

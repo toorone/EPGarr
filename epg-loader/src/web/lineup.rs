@@ -117,11 +117,11 @@ async fn sd_lists(s: &HashMap<String, String>, zip: &str) -> Result<(Vec<SdLineu
 pub async fn sd_account_list(app: &Shared) -> Result<Vec<SdLineup>, String> {
     let s = settings(app);
     if sd_account(&s).is_none() {
-        return Err("Add your Schedules Direct account in Settings › Schedules Direct & lineups first (a paid subscription at schedulesdirect.org). Then the lineups in it are listed here; add lineups to it on Guides › Local Lineup.".into());
+        return Err("Add your Schedules Direct account in Settings › Schedules Direct & lineups first (a paid subscription at schedulesdirect.org). Then the lineups in it are listed here; add lineups to it on TV Guide › Local Lineup.".into());
     }
     let (account, _) = sd_lists(&s, "").await?;
     if account.is_empty() {
-        return Err("Your Schedules Direct account has no lineups yet: add one on Guides › Local Lineup (find your zip code, choose a provider, Add to my account).".into());
+        return Err("Your Schedules Direct account has no lineups yet: add one on TV Guide › Local Lineup (find your zip code, choose a provider, Add to my account).".into());
     }
     Ok(account)
 }
@@ -643,7 +643,7 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Reque
             })();
             match r {
                 Ok(n) => {
-                    app.flash(&ctx, "ok", format!("Guide \"{n}\" added. Press Build now on XML Guides to download it."));
+                    app.flash(&ctx, "ok", format!("Guide \"{n}\" added. Press Build now on XML Lineup to download it."));
                     return redirect(&ctx, "guides");
                 }
                 Err(e) => app.flash(&ctx, "error", format!("{e:#}")),

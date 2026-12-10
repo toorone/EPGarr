@@ -10,7 +10,7 @@ Everything is set up in the web page: guides, your local lineups, users, backups
 
 ## What it does
 
-- **XML Guides**: any XMLTV source (a web address, a file, or a free public guide picked from a list), each its own guide with its own schedule. A tag on each card says where it comes from.
+- **XML Lineup**: any XMLTV source (a web address, a file, or a free public guide picked from a list), each its own guide with its own schedule. A tag on each card says where it comes from.
 - **Local Lineup**: the channels at a zip code. Over-the-air stations come free from the FCC; cable and satellite lineups (Xfinity, Spectrum, DIRECTV, DISH…) come from a **Schedules Direct** account. One tab per lineup, as many as your account allows. Renumber channels, export an M3U for your tuner, and **Make a guide** of it.
 - **Schedules Direct guides**: schedules, cast and crew, season and episode, first-aired date and Schedules Direct's own artwork, kept as they are.
 - **TV Guide**: browse every guide by channel and time, with posters, tags (Live, New, Repeat…), details, cast and the date it first aired. Admins can pick the right title for a programme and set channel logos.
@@ -61,7 +61,7 @@ Without Compose, the same in one command:
 docker run -d --name epgarr --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 -p 8080:80 -e TZ=America/New_York -e PUID=1000 -e PGID=1000 -v "$PWD/data:/data" ghcr.io/toorone/epgarr:latest
 ```
 
-Open `http://<server>:8080` and create your account. **Get started** on the Dashboard walks you through it: add a guide (**Add a guide** for an XMLTV source, or **Local Lineup** for your local channels), optionally a free TMDB key, then **Build now**. Each guide's address (e.g. `http://<server>:8080/guides/us-locals.xml`, or `.xml.gz`) goes into your media server as an XMLTV guide source.
+Open `http://<server>:8080` and create your account. **Get started** on the Dashboard walks you through it: add a guide (**Add a guide** for an XMLTV source, or **Local Lineup** for your local channels; both are under **TV Guide** in the menu), optionally a free TMDB key, then **Build now**. Each guide's address (e.g. `http://<server>:8080/guides/us-locals.xml`, or `.xml.gz`) goes into your media server as an XMLTV guide source.
 
 Everything that matters is in `./data`. The program runs as its own `epgarr` user with the ids you give in `PUID` and `PGID` (default 1000:1000), so the files in `./data` belong to you on the host. Run `id` on the host to see your ids.
 

@@ -66,12 +66,12 @@ fn get_started(app: &Shared, ctx: &super::Ctx, guides: &[db::Guide]) -> String {
         r#"<li><strong>Add your first guide</strong><p class="muted">Two ways: <strong>an XMLTV source</strong>: give it a name and the address from your IPTV provider or an EPG site, or pick a public guide, and use <em>Test source</em> to check it. Or <strong>your local channels</strong>: on Local Lineup, enter your zip code and choose your antenna, cable or satellite provider (cable and satellite need a Schedules Direct account), then <em>Make a guide</em>.</p><div class="start-acts"><a class="button" href="guides?add=1">Add a guide</a><a class="button secondary" href="lineup">Local Lineup</a></div></li>"#.to_string()
     } else {
         format!(
-            r#"<li class="done"><strong>Add your first guide</strong><p class="muted">{} added. Add more any time in <a href="guides">Guides › XML Guides</a>.</p></li>"#,
+            r#"<li class="done"><strong>Add your first guide</strong><p class="muted">{} added. Add more any time in <a href="guides">TV Guide › XML Lineup</a>.</p></li>"#,
             esc(&guides.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", "))
         )
     };
     format!(
-        r#"<div class="card start-card"><h2>{icon}Get started</h2><p class="muted">EPGarr turns your XMLTV source, or your local channels, into a guide your media server can use. Three steps:</p><ol class="start-steps">{guide_step}{key_step}<li><strong>Build it and add it to your media server</strong><p class="muted">Press <em>Build now</em> in <a href="guides">Guides › XML Guides</a>; the first build takes a few minutes. Then copy the guide's address from the Dashboard into Emby, Plex or Jellyfin as an XMLTV guide source. If they reach EPGarr at another address than you do, set it in <a href="settings#advanced">Settings › Advanced › Address</a>. It is rebuilt every {h} hours after that.</p></li></ol></div>"#,
+        r#"<div class="card start-card"><h2>{icon}Get started</h2><p class="muted">EPGarr turns your XMLTV source, or your local channels, into a guide your media server can use. Three steps:</p><ol class="start-steps">{guide_step}{key_step}<li><strong>Build it and add it to your media server</strong><p class="muted">Press <em>Build now</em> in <a href="guides">TV Guide › XML Lineup</a>; the first build takes a few minutes. Then copy the guide's address from the Dashboard into Emby, Plex or Jellyfin as an XMLTV guide source. If they reach EPGarr at another address than you do, set it in <a href="settings#advanced">Settings › Advanced › Address</a>. It is rebuilt every {h} hours after that.</p></li></ol></div>"#,
         icon = icon("check"),
         h = super::common::hours_text(default_hours(app)),
     )

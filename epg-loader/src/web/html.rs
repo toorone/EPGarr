@@ -103,18 +103,19 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
             icon = icon(ic),
         )
     };
-    // Guides: XML Guides and Local Lineup, in a flyout to the right on hover.
+    // TV Guide: the guide itself, XML Lineup and Local Lineup, in a flyout to the right on hover.
     let guides_item = {
-        let on = active == "guides" || active == "lineup";
+        let on = active == "guide" || active == "guides" || active == "lineup";
         let sub = |key: &str, href: &str, label: &str| {
             format!(r#"<a href="{href}" role="menuitem"{cur}>{label}</a>"#, cur = if key == active { r#" class="active" aria-current="page""# } else { "" })
         };
         format!(
-            r#"<div class="nav-group{cls}"><a class="item{cls}" href="guides" title="Guides" aria-haspopup="true">{icon}<span class="label">Guides</span><span class="nav-arrow">{chev}</span></a><div class="nav-fly" role="menu" aria-label="Guides"><div class="nav-fly-box"><span class="nav-fly-title">Guides</span>{xml}{lineup}</div></div></div>"#,
+            r#"<div class="nav-group{cls}"><a class="item{cls}" href="tv" title="TV Guide" aria-haspopup="true">{icon}<span class="label">TV Guide</span><span class="nav-arrow">{chev}</span></a><div class="nav-fly" role="menu" aria-label="TV Guide"><div class="nav-fly-box"><span class="nav-fly-title">TV Guide</span>{tv}{xml}{lineup}</div></div></div>"#,
             cls = if on { " active" } else { "" },
-            icon = icon("list"),
+            icon = icon("grid"),
             chev = icon("chevron"),
-            xml = sub("guides", "guides", "XML Guides"),
+            tv = sub("guide", "tv", "TV Guide"),
+            xml = sub("guides", "guides", "XML Lineup"),
             lineup = sub("lineup", "lineup", "Local Lineup"),
         )
     };
@@ -145,7 +146,6 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
         items = if ctx.admin {
             [
                 item("dashboard", "./", "Dashboard", "dashboard"),
-                item("guide", "tv", "TV Guide", "grid"),
                 guides_item.clone(),
                 item("activity", "activity", "Activity", "pulse").replacen("<a class=\"item", "<a id=\"nav-activity\" class=\"item", 1),
                 item("settings", "settings", "Settings", "settings"),

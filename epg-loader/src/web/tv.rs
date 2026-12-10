@@ -44,11 +44,11 @@ pub async fn guide_page(State(app): State<Shared>, headers: HeaderMap, Query(q):
             let empty = match sel {
                 _ if has > 0 => String::new(),
                 Some(g) if built => format!(
-                    "The guide \"{}\" is built, but its source has no programmes from today on. Check the source on the Guides page.",
+                    "The guide \"{}\" is built, but its source has no programmes from today on. Check the source on TV Guide › XML Lineup.",
                     g.name
                 ),
-                Some(g) => format!("The guide \"{}\" has not been built yet. Build it on the Guides page.", g.name),
-                None => "No guide has been added yet. Add one on the Guides page and it will show up here.".to_string(),
+                Some(g) => format!("The guide \"{}\" has not been built yet. Build it on TV Guide › XML Lineup.", g.name),
+                None => "No guide has been added yet. Add one on TV Guide › XML Lineup and it will show up here.".to_string(),
             };
             (guides, empty)
         }
@@ -109,7 +109,7 @@ fn page_html(ctx: &Ctx, headers: &HeaderMap, guides: &[db::Guide], sel: Option<&
                 r#"{globals}<div class="card g-empty"><h2>{g}Nothing to show yet</h2><p class="muted">{m}</p>{open}</div><script src="assets/tvguide.js?v={v}"></script>"#,
                 g = icon("grid"),
                 m = esc(empty),
-                open = if ctx.admin { format!(r#"<a class="button" href="guides">{}Open Guides</a>"#, icon("list")) } else { String::new() },
+                open = if ctx.admin { format!(r#"<a class="button" href="guides">{}Open XML Lineup</a>"#, icon("list")) } else { String::new() },
             ),
         )
     } else {
@@ -122,6 +122,8 @@ fn page_html(ctx: &Ctx, headers: &HeaderMap, guides: &[db::Guide], sel: Option<&
             ),
         )
     };
+    // Admins: the tabs to XML Lineup and Local Lineup on touch screens (no menu flyout there).
+    let body = if ctx.admin { super::guides::guides_tabs("tv") + &body } else { body };
     html_page(ctx, page(ctx, "guide", "TV Guide", &tools, &body))
 }
 
