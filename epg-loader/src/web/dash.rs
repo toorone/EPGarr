@@ -174,7 +174,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap) -> Response
         _ => String::new(),
     };
     let body = format!(
-        r#"{mfa_note}{tiles}{setup}<div class="card"><div class="hero-head"><h2>{list}Your guides</h2><a href="guides">Manage guides</a></div><p class="hint mb08">Add a guide's address as an XMLTV guide source in your media server (Emby, Plex, Jellyfin or any XMLTV client).</p><div class="guide-rows" data-live-order>{rows}</div></div>{history}{sig}<script src="assets/page-dashboard.js?v={v}"></script>"#,
+        r#"{mfa_note}{tiles}{setup}{history}<div class="card"><div class="hero-head"><h2>{list}Your guides</h2><a href="guides">Manage guides</a></div><p class="hint mb08">Add a guide's address as an XMLTV guide source in your media server (Emby, Plex, Jellyfin or any XMLTV client).</p><div class="guide-rows" data-live-order>{rows}</div></div>{sig}<script src="assets/page-dashboard.js?v={v}"></script>"#,
         list = icon("list"),
         sig = live_sig((guides.iter().map(|g| (g.id, &g.name, &g.slug, g.enabled)).collect::<std::collections::BTreeSet<_>>(), !setup.is_empty())),
         v = env!("CARGO_PKG_VERSION"),

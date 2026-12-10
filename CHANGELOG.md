@@ -4,6 +4,12 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.20 — 2026-12-10: Last builds first on the Dashboard
+
+### Changed
+- Dashboard: **Last builds** now comes right under the numbers at the top,
+  above **Your guides**, so the build results are the first thing you see.
+
 ## 0.15.19 — 2026-12-10: text size moves to Settings › Display
 
 ### Changed
