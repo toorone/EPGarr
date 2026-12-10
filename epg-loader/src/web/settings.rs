@@ -666,6 +666,9 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <p class="hint">1 to {bmax}. When there are more, the oldest daily backups are deleted.</p>
 <div data-live="backups">{bk_table}</div>
 </section>
+<section class="card set-panel" id="display"><h2>Display</h2>
+<div class="text-size"><label for="text-size-range">Text and button size <output for="text-size-range">100%</output></label><div class="text-size-row"><span class="text-size-a" aria-hidden="true">A</span><input type="range" id="text-size-range" form="text-size-none" min="80" max="140" step="5" value="100"><span class="text-size-a big" aria-hidden="true">A</span><button type="button" class="ghost text-size-reset">Reset to 100%</button></div><p class="hint">Makes text and buttons on every page smaller or larger, at once. Kept in this browser: each browser and device has its own, and it needs no Save.</p></div>
+</section>
 <section class="card set-panel" id="advanced"><h2>Advanced</h2>
 <div class="hero-head"><h3 class="adv-h">Program</h3><div class="head-actions"><span class="muted" id="upd-result" role="status"></span><button type="button" class="secondary" id="upd-now">Check now</button></div></div>
 <dl><dt>Version</dt><dd>EPGarr {version} (Docker image)</dd><dt>Database schema</dt><dd>{schema}</dd></dl>
@@ -750,6 +753,7 @@ pub fn tabs_nav(on: &str) -> String {
         ("lineups", "pin", "Schedules Direct &amp; lineups"),
         ("users", "user", "Users"),
         ("backups", "history", "Backups"),
+        ("display", "eye", "Display"),
         ("advanced", "settings", "Advanced"),
     ];
     let tabs: String = guides + &sections.iter().map(|(id, ic, label)| format!(r##"<a href="settings#{id}" data-tab="{id}">{}{label}</a>"##, icon(ic))).collect::<String>();

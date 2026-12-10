@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.18**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.19**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.18`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.19`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -146,7 +146,6 @@ The menu on the left: **Dashboard**, **TV Guide**, **Activity**, **Settings**. V
 - Your guides (add, edit, build) are in **Settings › Guides**, the first tab of Settings.
 
 - The **Activity** entry lights up while something runs.
-- **Aa** (next to your name): a slider for the size of text and buttons, 80% to 140% in steps of 5%, with **Reset to 100%**. It is kept in this browser (each browser and device has its own) and works for viewers too.
 - Above your name: the **version** (it links to the changelog) and **Live**. When a newer release is out, the version turns into "v… available".
 - **Live** shows how the page is kept up to date: green = at once over a WebSocket, orange = by asking every few seconds, red = no connection, trying again.
 - Your name opens **Your account**: your password and two-factor sign-in (see [Two-factor sign-in](#two-factor-sign-in)). Next to it: log out.
@@ -370,7 +369,7 @@ A Gracenote-ID guide needs a Schedules Direct account too: Schedules Direct is w
 
 ## 10. Settings
 
-The sections are tabs across the top: **Guides** (your guides: see [Guides](#guides)), Artwork & info, Channel logos, Schedules Direct & lineups, Users, Backups, Advanced. Guides is a page of its own with the same tabs on top; it has no Save bar, as each guide is saved by itself. Changes are saved with the **Save settings** bar that appears at the bottom as soon as something changed ("You have unsaved changes", with **Discard**). They apply from the next build. Saving also tests the internet connection, the TMDB key and the first guide's source (see Advanced).
+The sections are tabs across the top: **Guides** (your guides: see [Guides](#guides)), Artwork & info, Channel logos, Schedules Direct & lineups, Users, Backups, Display, Advanced. Guides is a page of its own with the same tabs on top; it has no Save bar, as each guide is saved by itself. Changes are saved with the **Save settings** bar that appears at the bottom as soon as something changed ("You have unsaved changes", with **Discard**). They apply from the next build. Saving also tests the internet connection, the TMDB key and the first guide's source (see Advanced).
 
 ### Artwork & info
 
@@ -412,6 +411,10 @@ See [Users and logging in](#15-users-and-logging-in).
 ### Backups
 
 See [Backups and restoring](#16-backups-and-restoring).
+
+### Display
+
+**Text and button size**: a slider from 80% to 140% in steps of 5%, with **Reset to 100%**. Text, buttons and spacing on every page change at once. It is kept in this browser (each browser and device has its own) and needs no Save. Viewers have no Settings, so they see the size set in their browser before, or 100%.
 
 ### Advanced
 

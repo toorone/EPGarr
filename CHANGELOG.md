@@ -4,6 +4,13 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.19 — 2026-12-10: text size moves to Settings › Display
+
+### Changed
+- The text and button size slider is now in a new **Settings › Display**
+  tab instead of behind Aa in the menu. It works as before: 80% to 140%,
+  Reset to 100%, kept in this browser, no Save needed.
+
 ## 0.15.18 — 2026-12-10: text and button size
 
 ### Added
