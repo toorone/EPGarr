@@ -4,6 +4,13 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.22 — 2026-12-10: Your guides off the Dashboard
+
+### Removed
+- The **Your guides** list on the Dashboard: it repeated Settings › Guides,
+  where each guide's card has its status, address and Copy. The Dashboard
+  is now the numbers, Get started (until done) and Last builds.
+
 ## 0.15.21 — 2026-12-10: two-factor padlock next to your name
 
 ### Changed

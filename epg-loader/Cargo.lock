@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "epg-loader"
-version = "0.15.21"
+version = "0.15.22"
 dependencies = [
  "anyhow",
  "axum",
