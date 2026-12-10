@@ -114,6 +114,8 @@ pub struct Ctx {
     pub csrf: String,
     /// Flash messages to show on this page (taken from the session).
     pub flashes: Vec<(String, String)>,
+    /// The user has a second step at login (authenticator app or a key): the padlock in the menu.
+    pub mfa: bool,
 }
 
 impl App {
@@ -148,6 +150,7 @@ impl App {
         // The user must still exist, be enabled and have the same password as at login.
         let found = s.user.as_deref().and_then(|u| auth::find_user(&self.data_dir, u)).filter(|x| !x.disabled && auth::fingerprint(&x.hash) == s.fp);
         let admin = found.as_ref().is_some_and(|x| x.role == "admin");
+        let mfa = found.as_ref().is_some_and(mfa::enabled);
         let user = found.map(|x| x.username);
         if user.is_none() {
             s.user = None;
@@ -157,7 +160,7 @@ impl App {
         if admin && !quiet {
             remember_address(&self.data_dir, headers);
         }
-        Ctx { admin, secure, sid, new_session, user, csrf: s.csrf.clone(), flashes: if quiet { Vec::new() } else { std::mem::take(&mut s.flashes) } }
+        Ctx { admin, mfa, secure, sid, new_session, user, csrf: s.csrf.clone(), flashes: if quiet { Vec::new() } else { std::mem::take(&mut s.flashes) } }
     }
 
     /// Who is this, without touching the session? Some(is admin) when logged in.
@@ -198,6 +201,7 @@ impl App {
             user: Some(user.username.clone()),
             csrf,
             flashes: Vec::new(),
+            mfa: mfa::enabled(user),
         }
     }
 

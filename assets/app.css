@@ -1033,10 +1033,6 @@ table.compact td { vertical-align: middle; }
 .mfa-setup { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .mfa-qr { padding: 10px; background: #fff; border-radius: 12px; line-height: 0; }
 .mfa-qr svg { width: 200px; height: 200px; display: block; }
-.mfa-note { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; padding: 0.6rem 0.9rem; border: 1px solid rgba(255, 184, 77, 0.35); border-radius: 12px; background: rgba(255, 184, 77, 0.07); }
-.mfa-note > svg { flex: none; width: 20px; height: 20px; color: #ffb84d; }
-.mfa-note p { margin: 0; flex: 1; font-size: 0.9rem; }
-.mfa-note .button { margin: 0; white-space: nowrap; }
 .mfa-https { margin-top: 0; }
 .mfa-steps { margin: 0 0 1rem; padding-left: 1.2rem; display: grid; gap: 0.45rem; }
 .mfa-secret { font-size: 0.95rem; letter-spacing: 0.05em; user-select: all; word-break: break-all; }
@@ -1154,7 +1150,6 @@ input.ln-num:placeholder-shown { border-color: var(--line); border-style: dashed
 .page-tabs a.active { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(95, 182, 255, 0.22); }
 .pill { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
 .src-tag { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
-.mfa-note, .start-card { box-shadow: var(--shadow-2), var(--rim); }
 @media (prefers-color-scheme: light) {
   .nav a.item.active { box-shadow: inset 3px 0 0 var(--accent), 0 2px 6px rgba(15, 23, 42, 0.08); }
   .page-tabs a.active { box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(31, 116, 209, 0.2); }
@@ -1176,4 +1171,15 @@ input.ln-num:placeholder-shown { border-color: var(--line); border-style: dashed
 .text-size-a { color: var(--muted); font-weight: 700; font-size: 0.8rem; }
 .text-size-a.big { font-size: 1.25rem; }
 .text-size-reset { margin: 0; }
-@media (max-width: 760px) { .mfa-note { flex-wrap: wrap; } .mfa-note p { flex: 1 1 calc(100% - 32px); } }
+
+/* Two-factor padlock next to your name: yellow = still to set up, green = on. Its tip shows on hover. */
+.nav-2fa { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line); text-decoration: none; transition: background 0.15s, border-color 0.15s; }
+.nav-2fa svg { width: 17px; height: 17px; }
+.nav-2fa.off { color: #ffb84d; border-color: rgba(255, 184, 77, 0.45); background: rgba(255, 184, 77, 0.08); }
+.nav-2fa.on { color: #3ecf7f; border-color: rgba(62, 207, 127, 0.4); background: rgba(62, 207, 127, 0.07); }
+.nav-2fa:hover { text-decoration: none; filter: brightness(1.15); }
+.nav-2fa::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 40; width: 230px; padding: 0.55rem 0.7rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: var(--text); font-size: 0.8rem; font-weight: 500; line-height: 1.4; white-space: normal; box-shadow: var(--shadow-3); opacity: 0; pointer-events: none; transform: translateY(4px); transition: opacity 0.15s, transform 0.15s; }
+.nav-2fa:hover::after, .nav-2fa:focus-visible::after { opacity: 1; transform: none; }
+@media (prefers-color-scheme: light) { .nav-2fa.off { color: #b26a00; } .nav-2fa.on { color: #1f8a4c; } }
+@media (min-width: 761px) and (max-width: 1100px) { .nav-2fa::after { left: calc(100% + 8px); bottom: 0; } }
+@media (max-width: 760px) { .nav-2fa::after { position: fixed; left: auto; right: 0.8rem; top: 4rem; bottom: auto; } }

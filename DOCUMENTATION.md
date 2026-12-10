@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.20**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.21**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.20`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.21`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -146,6 +146,7 @@ The menu on the left: **Dashboard**, **TV Guide**, **Activity**, **Settings**. V
 - Your guides (add, edit, build) are in **Settings › Guides**, the first tab of Settings.
 
 - The **Activity** entry lights up while something runs.
+- **Padlock** next to your name: **yellow** while you have no two-factor sign-in (no authenticator app or security key), **green** when it is on. Point at it for what to do; click it for Your account.
 - Above your name: the **version** (it links to the changelog) and **Live**. When a newer release is out, the version turns into "v… available".
 - **Live** shows how the page is kept up to date: green = at once over a WebSocket, orange = by asking every few seconds, red = no connection, trying again.
 - Your name opens **Your account**: your password and two-factor sign-in (see [Two-factor sign-in](#two-factor-sign-in)). Next to it: log out.
@@ -154,7 +155,6 @@ Pages update by themselves. They wait while you type, have a dialog open or drag
 
 ## 6. Dashboard
 
-- **Turn on two-factor sign-in** (top, orange): shown while you, the admin who is logged in, have neither an authenticator app nor a security key. **Set it up** opens Your account; it goes away once one is on.
 - **The bar at the top**: guides (and how many are on), channels, programmes, how many programmes have a poster and how many channels a logo. Hover for the exact numbers.
 - **Get started**, until it is done.
 - **Last builds**: one line per guide, replaced by each build. Click a line for everything recorded: where logos came from, what was added, TMDB figures, file sizes, warnings and errors.

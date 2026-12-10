@@ -15,7 +15,7 @@ Everything is set up in the web page: guides, your local lineups, users, backups
 - **Schedules Direct guides**: schedules, cast and crew, season and episode, first-aired date and Schedules Direct's own artwork, kept as they are.
 - **TV Guide**: the menu entry holds **XML Lineup** and **Local Lineup**. XML Lineup browses every guide by channel and time, with posters, tags (Live, New, Repeat…), details, cast and the date it first aired. Admins can pick the right title for a programme and set channel logos.
 - **Activity**: in tabs: **Lookups** (progress, and what each service found), **Builds** (build all or one guide, cancel) and **Log** (live, in colour).
-- **Users and security**: admins and viewers (TV Guide only), two-factor sign-in with an authenticator app, security keys or passkeys. The Dashboard reminds an admin to turn it on.
+- **Users and security**: admins and viewers (TV Guide only), two-factor sign-in with an authenticator app, security keys or passkeys. A padlock next to your name shows whether it is on (green) or still to set up (yellow).
 - **Backups**: daily, restorable from the page.
 
 **📖 [Documentation](DOCUMENTATION.md)**: every page, setting and function explained, from installing to fixing problems. [What changed in each version](CHANGELOG.md).

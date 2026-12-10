@@ -122,9 +122,15 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
     let user = esc(ctx.user.as_deref().unwrap_or(""));
     let nav_auth = if ctx.user.is_some() {
         format!(
-            r#"<div class="nav-status">{version}</div><div class="nav-account"><a class="nav-avatar{acc}" href="account" title="Your account and two-factor sign-in" aria-label="Your account">{avatar}</a><a class="nav-who" href="account" title="Your account and two-factor sign-in"><span class="nav-user">{user}</span><small>{role}</small></a><form method="post" action="logout" class="nav-logout-form">{csrf}<button type="submit" class="nav-logout" title="Log out" aria-label="Log out {user}">{out}</button></form></div>"#,
+            r#"<div class="nav-status">{version}</div><div class="nav-account"><a class="nav-avatar{acc}" href="account" title="Your account and two-factor sign-in" aria-label="Your account">{avatar}</a><a class="nav-who" href="account" title="Your account and two-factor sign-in"><span class="nav-user">{user}</span><small>{role}</small></a>{lock}<form method="post" action="logout" class="nav-logout-form">{csrf}<button type="submit" class="nav-logout" title="Log out" aria-label="Log out {user}">{out}</button></form></div>"#,
             avatar = icon("user"),
             acc = if active == "account" { " active" } else { "" },
+            // Two-factor sign-in: a green padlock when it is on, a yellow one when it still needs setting up.
+            lock = if ctx.mfa {
+                format!(r#"<a class="nav-2fa on" href="account" data-tip="Two-factor sign-in is on. Manage it in Your account." aria-label="Two-factor sign-in is on">{}</a>"#, icon("lock"))
+            } else {
+                format!(r#"<a class="nav-2fa off" href="account" data-tip="Two-factor sign-in is off. Click to set up an authenticator app or a security key, so a password alone is not enough to log in." aria-label="Two-factor sign-in is off: set it up">{}</a>"#, icon("lock"))
+            },
             role = if ctx.admin { "Admin" } else { "Viewer" },
             out = icon("logout"),
             csrf = csrf_field(ctx),

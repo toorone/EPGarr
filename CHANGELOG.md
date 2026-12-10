@@ -4,6 +4,14 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.21 — 2026-12-10: two-factor padlock next to your name
+
+### Changed
+- The two-factor reminder banner on the Dashboard is replaced by a padlock
+  next to your name in the menu: **yellow** while two-factor sign-in still
+  needs setting up, **green** when it is on. Pointing at it says what to do;
+  clicking it opens Your account. Every user sees their own, viewers too.
+
 ## 0.15.20 — 2026-12-10: Last builds first on the Dashboard
 
 ### Changed
