@@ -59,5 +59,6 @@ Not in scope:
   every change and every week.
 - **Dependabot** watches the Rust crates, the Docker base image and the GitHub
   Actions for known vulnerabilities and opens updates.
+- Third-party GitHub Actions are pinned to exact commits.
 - **Secret scanning** with push protection keeps keys out of the repository.
 - The repository holds no keys, passwords or guide data.

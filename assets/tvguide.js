@@ -74,9 +74,17 @@
     var chan = null, tab = 'upload', file = null, picked = '';
     var names = { custom: 'set by you', feed: 'from the guide source', override: 'from an override', 'tv-logos': 'from tv-logos', 'iptv-org': 'from iptv-org', none: 'none yet' };
     function say(text, cls) { msg.className = 'hint ' + (cls || ''); msg.textContent = text || ''; }
+    // Only picture addresses are shown: http(s), a file picked here (blob:), an image
+    // data: address, or an address on this server. Other kinds (javascript: …) are not loaded.
+    function safeSrc(src) {
+      src = String(src || '').trim();
+      if (/^(https?:|blob:|data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,])/i.test(src)) return src;
+      return /^[a-z][a-z0-9+.-]*:/i.test(src) || src.indexOf('\\') >= 0 ? '' : src;
+    }
     function preview(src) {
       var box = $('logo-preview');
       box.textContent = '';
+      src = safeSrc(src);
       if (src) {
         var img = document.createElement('img');
         img.alt = '';

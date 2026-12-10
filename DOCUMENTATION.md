@@ -623,7 +623,7 @@ One log for everything: the Activity page, `docker logs epgarr`, and `data/logs/
 - Two-factor sign-in per user: an authenticator app with backup codes, or security keys and passkeys. Admins can reset it for a user.
 - To reach EPGarr from the internet, put it behind a reverse proxy with https.
 - **Set a channel logo from URL** lets an admin have the server fetch any address. Make only people you trust admins.
-- The code is checked on GitHub with CodeQL code scanning on every change and weekly, and Dependabot watches the Rust crates, the Docker base image and the GitHub Actions for known vulnerabilities.
+- The code is checked on GitHub with CodeQL code scanning on every change and weekly, and Dependabot watches the Rust crates, the Docker base image and the GitHub Actions for known vulnerabilities. Third-party GitHub Actions are pinned to exact commits.
 
 **Found a security problem?** Please report it privately, not in a public issue: see [SECURITY.md](SECURITY.md).
 

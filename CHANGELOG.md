@@ -4,6 +4,24 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## Unreleased
+
+### Fixed
+- **Security keys and passkeys (RSA):** the RSA library is updated to 0.10,
+  which closes the "Marvin Attack" timing advisory (RUSTSEC-2023-0071 /
+  CVE-2023-49092). EPGarr only checks RS256 signatures with public keys, so
+  it was not exposed, but the alert is gone and a new test checks RS256
+  signatures.
+- **Channel logo preview:** the preview in the Channel logo dialog only shows
+  picture addresses (http/https, a picked file, an image data: address or
+  one on this server). Anything else, such as a `javascript:` address typed
+  into From URL, is not loaded. (Code scanning alert.)
+
+### Changed
+- The GitHub build pins its third-party actions (Rust toolchain, Rust cache,
+  Docker Buildx, login and build-push) to exact commits, so a moved tag
+  cannot change the build. Dependabot still proposes their updates.
+
 ## 0.15.22 — 2026-12-10: Your guides off the Dashboard
 
 ### Removed

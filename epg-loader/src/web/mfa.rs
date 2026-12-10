@@ -419,10 +419,10 @@ fn p256_key(cose: &Cbor) -> Result<p256::ecdsa::VerifyingKey, &'static str> {
     p256::ecdsa::VerifyingKey::from_sec1_bytes(&sec1).map_err(|_| "The key is not a valid P-256 key.")
 }
 
-fn rsa_key(cose: &Cbor) -> Result<rsa::RsaPublicKey, &'static str> {
+fn rsa_key(cose: &Cbor) -> Result<rsa::PublicKey, &'static str> {
     let n = cose.int_key(-1).and_then(Cbor::bytes).ok_or("The key has no modulus.")?;
     let e = cose.int_key(-2).and_then(Cbor::bytes).ok_or("The key has no exponent.")?;
-    rsa::RsaPublicKey::new(rsa::BigUint::from_bytes_be(n), rsa::BigUint::from_bytes_be(e)).map_err(|_| "The RSA key is not valid.")
+    rsa::PublicKey::new(rsa::BoxedUint::from_be_slice_vartime(n), rsa::BoxedUint::from_be_slice_vartime(e)).map_err(|_| "The RSA key is not valid.")
 }
 
 /// Check a sign-in with `key`; returns the new signature counter.
@@ -452,7 +452,7 @@ pub fn verify_assertion(p: &Party, challenge: &[u8], key: &Passkey, client_data:
         }
         Some(-257) => {
             let pk = rsa_key(&cose)?;
-            pk.verify(rsa::Pkcs1v15Sign::new::<Sha256>(), &Sha256::digest(&signed), signature).map_err(|_| "The signature is not right.")?;
+            pk.pkcs1v15_verify::<rsa::sha2::Sha256>(&signed, signature).map_err(|_| "The signature is not right.")?;
         }
         _ => return Err("This kind of key is not supported."),
     }
@@ -1031,6 +1031,21 @@ mod tests {
         assert!(verify_assertion(&p, &random_bytes(32), &pk, &cd2, &ad, &sig).is_err());
         let seen = Passkey { count: 9, ..pk.clone() };
         assert!(verify_assertion(&p, &ch2, &seen, &cd2, &ad, &sig).is_err());
+    }
+
+    #[test]
+    fn rs256_signatures_are_checked() {
+        // A 2048-bit key and a PKCS#1 v1.5 SHA-256 signature made with openssl.
+        let hex = |h: &str| (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let n = hex("be77b894785e26019481737bdaa4b3669e0ad4b00fe3f316b1c1954be6eec41c56d329f5dc6dd71e5d9ca56fe567cc1fa8d90ca349249766ab261db171af02c9544cbf93e82771b2be1d5103f6b6bfb6b5c9aad65e0165075bc96947611641cb92508ba2d4c878a869649da6abc3d383329d6d81df0c5b5b739e2b91655a94cddcd9ec45c3649564eaf2f022c182625a3f8182534a7e880442cbf2634194e845d0e122c86c028179c124cbe600296bd4ba537faafe6316b6045605f47cf06b8ecc688b6b729f4e5dacae82cb9437e157cf7f60eb8e744d87403f77caeeb10cf879c5d164b9ad9d141c21c7d6cef899e40fd085226b80ce43a9eaece21d1f2d89");
+        let sig = hex("28b12b6e6fe325bc150f78a826f48aca8fbbad262db6eebbd5ba16f18464f240ae5d48d9119452780875e49b328fb335bf3af60720596e71eac1aeca24af618fb1ad420f9dac96944e0520268007a61303fa45e06ddf18af08cc6f3dbeedebdbeb668b73659fc292df475555368f1fad0179a4372972041db1e8e80be85a59e66db3650f2f926776c33920cb51e250f1396fff84b0b96f2e513edd444535f4c1d79b3e0781ec8a2522a078d1c7d2788b910791733761d79d094356bcc474a734c90d2da0bddc1952378ff7a66c7cdaa6a547e1bb7e0467d71b71aeecd4e908081e648cb9f721a5a8100def98eecfdb4987312720d6420139180183f3243dc0a9");
+        let cose = Cbor::Map(vec![(Cbor::Int(1), Cbor::Int(3)), (Cbor::Int(3), Cbor::Int(-257)), (Cbor::Int(-1), Cbor::Bytes(n)), (Cbor::Int(-2), Cbor::Bytes(vec![1, 0, 1]))]);
+        let pk = rsa_key(&cose).unwrap();
+        assert!(pk.pkcs1v15_verify::<rsa::sha2::Sha256>(b"EPGarr RS256 test", &sig).is_ok());
+        assert!(pk.pkcs1v15_verify::<rsa::sha2::Sha256>(b"EPGarr RS256 tesT", &sig).is_err());
+        let mut bad = sig.clone();
+        bad[10] ^= 1;
+        assert!(pk.pkcs1v15_verify::<rsa::sha2::Sha256>(b"EPGarr RS256 test", &bad).is_err());
     }
 
     #[test]
