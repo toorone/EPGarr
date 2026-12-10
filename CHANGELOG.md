@@ -4,6 +4,17 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.15 — 2026-12-10: TV Guide menu as you described it
+
+### Changed
+- Menu: Dashboard, **TV Guide ›**, **Guides**, Activity, Settings.
+  - **TV Guide** has the arrow and list: **XML Lineup** (the guide grid of
+    your built guides) and **Local Lineup** (the zip code page, moved here).
+  - **Guides** is a plain entry again and opens the XML Guides page (add,
+    edit, build), its old name back.
+- On phones and tablets a tap on TV Guide opens its list (tap outside to
+  close it); the tabs at the top of those pages are gone.
+
 ## 0.15.14 — 2026-12-10: XML Lineup and Local Lineup under TV Guide
 
 ### Changed

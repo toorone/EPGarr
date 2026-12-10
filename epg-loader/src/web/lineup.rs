@@ -484,7 +484,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         format!(r#"<form method="post" class="inline ln-clear" data-confirm="Clear lineup {tab}? Its zip code, provider, ticks, numbers and matches are removed.">{csrf}<input type="hidden" name="action" value="clear"><button class="ghost danger-text">Clear this lineup</button></form>"#)
     };
     let body = format!(
-        r#"{tabs}<div class="set-panel-head"><h2>Local Lineup</h2><form method="post" class="inline">{csrf}<input type="hidden" name="action" value="refresh"><button class="secondary" title="Fetch the providers and channels again">Refresh</button></form></div>
+        r#"<div class="set-panel-head"><h2>Local Lineup</h2><form method="post" class="inline">{csrf}<input type="hidden" name="action" value="refresh"><button class="secondary" title="Fetch the providers and channels again">Refresh</button></form></div>
 <p class="hint ln-intro">Up to {max} lineups, one per tab (as many as a Schedules Direct account holds). Each has its own zip code, provider, channels, numbers and exports.</p>
 <nav class="page-tabs set-tabs ln-tabs" aria-label="Lineups">{tab_links}</nav>
 <details class="card ln-setup"{open}><summary><span class="ln-sum"><span class="ln-sum-title">Area and provider</span><span class="ln-sum-now">{summary}</span></span><span class="button secondary ln-sum-btn">Change</span></summary>
@@ -495,7 +495,6 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <button>Find providers</button></div></form>
 {prov_card}{clear}</div></details>
 {note_html}{extra}{results}<script src="assets/page-lineup.js?v={v}"></script>"#,
-        tabs = super::guides::guides_tabs("lineup"),
         max = max_tabs(),
         open = if open { " open" } else { "" },
         summary = esc(&summary),
@@ -643,7 +642,7 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Reque
             })();
             match r {
                 Ok(n) => {
-                    app.flash(&ctx, "ok", format!("Guide \"{n}\" added. Press Build now on XML Lineup to download it."));
+                    app.flash(&ctx, "ok", format!("Guide \"{n}\" added. Press Build now on XML Guides to download it."));
                     return redirect(&ctx, "guides");
                 }
                 Err(e) => app.flash(&ctx, "error", format!("{e:#}")),

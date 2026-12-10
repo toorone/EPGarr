@@ -89,17 +89,10 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         q.get("edit").and_then(|id| id.parse::<i64>().ok()).and_then(|id| guides.iter().find(|g| g.id == id)).map(|g| form_data(&headers, g))
     };
     let body = format!(
-        r#"{nav}<div class="set-panel-head"><h2>XML Lineup</h2><button type="button" class="button" data-add>+ Add guide</button></div>{}"#,
+        r#"<div class="set-panel-head"><h2>XML Guides</h2><button type="button" class="button" data-add>+ Add guide</button></div>{}"#,
         render(&app, &ctx, &headers, &guides, open),
-        nav = guides_tabs("guides"),
     );
-    html_page(&ctx, page(&ctx, "guides", "XML Lineup", "", &body))
-}
-
-/// The three pages under TV Guide in the menu, as tabs at the top (for touch screens, where there is no hover).
-pub fn guides_tabs(on: &str) -> String {
-    let t = |key: &str, label: &str| format!(r#"<a href="{key}"{cur}>{label}</a>"#, cur = if key == on { r#" class="active" aria-current="page""# } else { "" });
-    format!(r#"<nav class="page-tabs phone-only" aria-label="TV Guide">{}{}{}</nav>"#, t("tv", "TV Guide"), t("guides", "XML Lineup"), t("lineup", "Local Lineup"))
+    html_page(&ctx, page(&ctx, "guides", "Guides", "", &body))
 }
 
 fn render(app: &Shared, ctx: &Ctx, headers: &HeaderMap, guides: &[db::Guide], open: Option<serde_json::Value>) -> String {

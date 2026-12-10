@@ -103,19 +103,19 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
             icon = icon(ic),
         )
     };
-    // TV Guide: the guide itself, XML Lineup and Local Lineup, in a flyout to the right on hover.
-    let guides_item = {
-        let on = active == "guide" || active == "guides" || active == "lineup";
+    // TV Guide: XML Lineup (the guide grid) and Local Lineup, in a flyout to the right on
+    // hover; on touch screens a tap on TV Guide opens it (nav.js).
+    let tv_item = {
+        let on = active == "guide" || active == "lineup";
         let sub = |key: &str, href: &str, label: &str| {
             format!(r#"<a href="{href}" role="menuitem"{cur}>{label}</a>"#, cur = if key == active { r#" class="active" aria-current="page""# } else { "" })
         };
         format!(
-            r#"<div class="nav-group{cls}"><a class="item{cls}" href="tv" title="TV Guide" aria-haspopup="true">{icon}<span class="label">TV Guide</span><span class="nav-arrow">{chev}</span></a><div class="nav-fly" role="menu" aria-label="TV Guide"><div class="nav-fly-box"><span class="nav-fly-title">TV Guide</span>{tv}{xml}{lineup}</div></div></div>"#,
+            r#"<div class="nav-group{cls}"><a class="item{cls}" href="tv" title="TV Guide" aria-haspopup="true" aria-expanded="false">{icon}<span class="label">TV Guide</span><span class="nav-arrow">{chev}</span></a><div class="nav-fly" role="menu" aria-label="TV Guide"><div class="nav-fly-box"><span class="nav-fly-title">TV Guide</span>{xml}{lineup}</div></div></div>"#,
             cls = if on { " active" } else { "" },
             icon = icon("grid"),
             chev = icon("chevron"),
-            tv = sub("guide", "tv", "TV Guide"),
-            xml = sub("guides", "guides", "XML Lineup"),
+            xml = sub("guide", "tv", "XML Lineup"),
             lineup = sub("lineup", "lineup", "Local Lineup"),
         )
     };
@@ -146,7 +146,8 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
         items = if ctx.admin {
             [
                 item("dashboard", "./", "Dashboard", "dashboard"),
-                guides_item.clone(),
+                tv_item.clone(),
+                item("guides", "guides", "Guides", "list"),
                 item("activity", "activity", "Activity", "pulse").replacen("<a class=\"item", "<a id=\"nav-activity\" class=\"item", 1),
                 item("settings", "settings", "Settings", "settings"),
             ]
@@ -156,7 +157,7 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
         },
         wide = if active == "guide" { " wide" } else { "" },
         fl = flashes(&ctx.flashes),
-        busy = if ctx.user.is_some() { format!(r#"<script src="assets/pick.js?v={v}"></script><script src="assets/live.js?v={v}"></script>"#, v = env!("CARGO_PKG_VERSION")) } else { String::new() },
+        busy = if ctx.user.is_some() { format!(r#"<script src="assets/pick.js?v={v}"></script><script src="assets/nav.js?v={v}"></script><script src="assets/live.js?v={v}"></script>"#, v = env!("CARGO_PKG_VERSION")) } else { String::new() },
     )
 }
 
