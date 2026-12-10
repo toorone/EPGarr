@@ -4,7 +4,7 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
-## Unreleased
+## 0.15.23 — 2026-12-10: security fixes
 
 ### Fixed
 - **Security keys and passkeys (RSA):** the RSA library is updated to 0.10,
