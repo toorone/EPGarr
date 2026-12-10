@@ -4,6 +4,16 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.18 — 2026-12-10: text and button size
+
+### Added
+- **Aa** in the menu, next to your name: a slider that makes text and
+  buttons smaller or larger (80% to 140%), with Reset to 100%. It is kept
+  in your browser and applies to every page, for admins and viewers.
+
+### Fixed
+- Dashboard: the two-factor reminder wraps properly on phones.
+
 ## 0.15.17 — 2026-12-10: more depth
 
 ### Changed

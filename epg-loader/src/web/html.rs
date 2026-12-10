@@ -74,7 +74,7 @@ pub fn favicon_data_url() -> &'static str {
 
 pub fn head(title: &str) -> String {
     format!(
-        r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{APP_NAME} · {t}</title><link rel="icon" type="image/svg+xml" href="assets/favicon.svg"><link rel="icon" href="{fav}"><link rel="apple-touch-icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/app.css?v={v}"></head>"#,
+        r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{APP_NAME} · {t}</title><link rel="icon" type="image/svg+xml" href="assets/favicon.svg"><link rel="icon" href="{fav}"><link rel="apple-touch-icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/app.css?v={v}"><script src="assets/textsize.js?v={v}"></script></head>"#,
         t = esc(title),
         fav = favicon_data_url(),
         v = env!("CARGO_PKG_VERSION"),
@@ -122,7 +122,7 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
     let user = esc(ctx.user.as_deref().unwrap_or(""));
     let nav_auth = if ctx.user.is_some() {
         format!(
-            r#"<div class="nav-status">{version}</div><div class="nav-account"><a class="nav-avatar{acc}" href="account" title="Your account and two-factor sign-in" aria-label="Your account">{avatar}</a><a class="nav-who" href="account" title="Your account and two-factor sign-in"><span class="nav-user">{user}</span><small>{role}</small></a><form method="post" action="logout" class="nav-logout-form">{csrf}<button type="submit" class="nav-logout" title="Log out" aria-label="Log out {user}">{out}</button></form></div>"#,
+            r#"<div class="nav-status">{version}</div><div class="nav-account"><a class="nav-avatar{acc}" href="account" title="Your account and two-factor sign-in" aria-label="Your account">{avatar}</a><a class="nav-who" href="account" title="Your account and two-factor sign-in"><span class="nav-user">{user}</span><small>{role}</small></a><details class="nav-size"><summary class="nav-size-btn" title="Text and button size" aria-label="Text and button size">Aa</summary><div class="nav-size-panel"><label for="nav-size-range">Text and button size <output for="nav-size-range">100%</output></label><div class="nav-size-row"><span class="nav-size-a" aria-hidden="true">A</span><input type="range" id="nav-size-range" min="80" max="140" step="5" value="100"><span class="nav-size-a big" aria-hidden="true">A</span></div><button type="button" class="ghost nav-size-reset">Reset to 100%</button><p class="hint">Kept in this browser.</p></div></details><form method="post" action="logout" class="nav-logout-form">{csrf}<button type="submit" class="nav-logout" title="Log out" aria-label="Log out {user}">{out}</button></form></div>"#,
             avatar = icon("user"),
             acc = if active == "account" { " active" } else { "" },
             role = if ctx.admin { "Admin" } else { "Viewer" },
