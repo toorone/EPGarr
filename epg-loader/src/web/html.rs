@@ -147,7 +147,6 @@ pub fn page(ctx: &Ctx, active: &str, title: &str, tools: &str, body: &str) -> St
             [
                 item("dashboard", "./", "Dashboard", "dashboard"),
                 tv_item.clone(),
-                item("guides", "guides", "Guides", "list"),
                 item("activity", "activity", "Activity", "pulse").replacen("<a class=\"item", "<a id=\"nav-activity\" class=\"item", 1),
                 item("settings", "settings", "Settings", "settings"),
             ]

@@ -44,11 +44,11 @@ pub async fn guide_page(State(app): State<Shared>, headers: HeaderMap, Query(q):
             let empty = match sel {
                 _ if has > 0 => String::new(),
                 Some(g) if built => format!(
-                    "The guide \"{}\" is built, but its source has no programmes from today on. Check the source on the Guides page.",
+                    "The guide \"{}\" is built, but its source has no programmes from today on. Check the source in Settings › Guides.",
                     g.name
                 ),
-                Some(g) => format!("The guide \"{}\" has not been built yet. Build it on the Guides page.", g.name),
-                None => "No guide has been added yet. Add one on the Guides page and it will show up here.".to_string(),
+                Some(g) => format!("The guide \"{}\" has not been built yet. Build it in Settings › Guides.", g.name),
+                None => "No guide has been added yet. Add one in Settings › Guides and it will show up here.".to_string(),
             };
             (guides, empty)
         }

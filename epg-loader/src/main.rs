@@ -639,7 +639,7 @@ async fn build_guides(conn: &Connection, cfg: &Config, only: Option<&str>, sched
             println!("Guide \"{}\": its last build was cut short; building it again now", g.name);
         }
         if gcfg.source_url.is_empty() {
-            eprintln!("error: guide \"{}\" has no XMLTV source URL yet (set it on the Guides page); skipped", g.name);
+            eprintln!("error: guide \"{}\" has no XMLTV source URL yet (set it in Settings › Guides); skipped", g.name);
             failed.push(g.name.clone());
             continue;
         }

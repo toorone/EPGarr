@@ -10,7 +10,7 @@ Everything is set up in the web page: guides, your local lineups, users, backups
 
 ## What it does
 
-- **XML Guides**: any XMLTV source (a web address, a file, or a free public guide picked from a list), each its own guide with its own schedule. A tag on each card says where it comes from.
+- **Guides** (in Settings): any XMLTV source (a web address, a file, or a free public guide picked from a list), each its own guide with its own schedule. A tag on each card says where it comes from.
 - **Local Lineup**: the channels at a zip code. Over-the-air stations come free from the FCC; cable and satellite lineups (Xfinity, Spectrum, DIRECTV, DISH…) come from a **Schedules Direct** account. One tab per lineup, as many as your account allows. Renumber channels, export an M3U for your tuner, and **Make a guide** of it.
 - **Schedules Direct guides**: schedules, cast and crew, season and episode, first-aired date and Schedules Direct's own artwork, kept as they are.
 - **TV Guide**: the menu entry holds **XML Lineup** and **Local Lineup**. XML Lineup browses every guide by channel and time, with posters, tags (Live, New, Repeat…), details, cast and the date it first aired. Admins can pick the right title for a programme and set channel logos.

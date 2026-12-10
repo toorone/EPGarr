@@ -4,6 +4,14 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.16 — 2026-12-10: Guides moves into Settings
+
+### Changed
+- Guides is now the first tab of **Settings** (Settings › Guides) instead of
+  an entry in the menu. The menu is Dashboard, TV Guide ›, Activity,
+  Settings. The page and its address (`/guides`) are as before; links and
+  messages point to Settings › Guides.
+
 ## 0.15.15 — 2026-12-10: TV Guide menu as you described it
 
 ### Changed

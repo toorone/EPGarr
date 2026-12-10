@@ -89,10 +89,12 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         q.get("edit").and_then(|id| id.parse::<i64>().ok()).and_then(|id| guides.iter().find(|g| g.id == id)).map(|g| form_data(&headers, g))
     };
     let body = format!(
-        r#"<div class="set-panel-head"><h2>XML Guides</h2><button type="button" class="button" data-add>+ Add guide</button></div>{}"#,
+        r#"<div class="set-top">{tabs}<div class="set-panels set-panels-wide"><div class="set-panel-head"><h2>Guides</h2><button type="button" class="button" data-add>+ Add guide</button></div>{}</div></div>"#,
         render(&app, &ctx, &headers, &guides, open),
+        tabs = super::settings::tabs_nav("guides"),
     );
-    html_page(&ctx, page(&ctx, "guides", "Guides", "", &body))
+    // Guides is a tab of Settings: the menu lights Settings.
+    html_page(&ctx, page(&ctx, "settings", "Guides", "", &body))
 }
 
 fn render(app: &Shared, ctx: &Ctx, headers: &HeaderMap, guides: &[db::Guide], open: Option<serde_json::Value>) -> String {

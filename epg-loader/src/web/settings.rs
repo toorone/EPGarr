@@ -680,7 +680,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <h3 class="adv-h">Schedule</h3>
 <label for="refresh_hours">Rebuild guides every (hours)</label>
 <input type="number" id="refresh_hours" name="refresh_hours" min="0.5" max="168" step="0.5" value="{refresh_hours}" required class="short">
-<p class="hint">Default for every guide; a guide can set its own time on <a href="guides">XML Guides</a>.</p>
+<p class="hint">Default for every guide; a guide can set its own time on <a href="guides">Settings › Guides</a>.</p>
 <h3 class="adv-h">Sources</h3>
 <label class="check"><input type="checkbox" name="allow_lan_sources" value="1"{c_lan}> Allow LAN sources</label>
 <p class="hint">Off: guides are only downloaded from the internet, and addresses in your network or on this server are refused, also after a redirect. Turn it on if a source is a device at home. Guide files on the server go in /data/sources.</p>
@@ -691,7 +691,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <div class="save-bar" id="save-bar" hidden><span>You have unsaved changes.</span><button type="button" class="ghost" id="discard">Discard</button><button type="submit">Save settings</button></div>
 </form>
 {sig}<script src="assets/page-settings.js?v={version}"></script>"##,
-        tabs_nav = tabs_nav(),
+        tabs_nav = tabs_nav(""),
         my_2fa = my_2fa_text,
         my_2fa_cls = if my_2fa_on { " secondary" } else { "" },
         my_2fa_btn = if my_2fa_on { "Manage two-factor sign-in" } else { "Set up two-factor sign-in" },
@@ -736,7 +736,14 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 }
 
 /// The Settings sections, as tabs across the top; they switch in place.
-pub fn tabs_nav() -> String {
+/// The Settings tabs. Guides is its own page (guides) with the same tabs on top; `on` is
+/// "guides" there, so its tab is lit. The others switch panels on the Settings page.
+pub fn tabs_nav(on: &str) -> String {
+    let guides = format!(
+        r#"<a href="guides"{cur}>{}Guides</a>"#,
+        icon("list"),
+        cur = if on == "guides" { r#" class="active" aria-current="page""# } else { "" },
+    );
     let sections = [
         ("artwork", "grid", "Artwork &amp; info"),
         ("logos", "tv", "Channel logos"),
@@ -745,7 +752,7 @@ pub fn tabs_nav() -> String {
         ("backups", "history", "Backups"),
         ("advanced", "settings", "Advanced"),
     ];
-    let tabs: String = sections.iter().map(|(id, ic, label)| format!(r##"<a href="#{id}" data-tab="{id}">{}{label}</a>"##, icon(ic))).collect();
+    let tabs: String = guides + &sections.iter().map(|(id, ic, label)| format!(r##"<a href="settings#{id}" data-tab="{id}">{}{label}</a>"##, icon(ic))).collect::<String>();
     format!(r#"<nav class="page-tabs set-tabs" aria-label="Settings sections">{tabs}</nav>"#)
 }
 

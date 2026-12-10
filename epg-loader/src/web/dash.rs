@@ -66,7 +66,7 @@ fn get_started(app: &Shared, ctx: &super::Ctx, guides: &[db::Guide]) -> String {
         r#"<li><strong>Add your first guide</strong><p class="muted">Two ways: <strong>an XMLTV source</strong>: give it a name and the address from your IPTV provider or an EPG site, or pick a public guide, and use <em>Test source</em> to check it. Or <strong>your local channels</strong>: on Local Lineup, enter your zip code and choose your antenna, cable or satellite provider (cable and satellite need a Schedules Direct account), then <em>Make a guide</em>.</p><div class="start-acts"><a class="button" href="guides?add=1">Add a guide</a><a class="button secondary" href="lineup">Local Lineup</a></div></li>"#.to_string()
     } else {
         format!(
-            r#"<li class="done"><strong>Add your first guide</strong><p class="muted">{} added. Add more any time in <a href="guides">Guides</a>.</p></li>"#,
+            r#"<li class="done"><strong>Add your first guide</strong><p class="muted">{} added. Add more any time in <a href="guides">Settings › Guides</a>.</p></li>"#,
             esc(&guides.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", "))
         )
     };

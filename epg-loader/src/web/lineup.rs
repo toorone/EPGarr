@@ -642,7 +642,7 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: Reque
             })();
             match r {
                 Ok(n) => {
-                    app.flash(&ctx, "ok", format!("Guide \"{n}\" added. Press Build now on XML Guides to download it."));
+                    app.flash(&ctx, "ok", format!("Guide \"{n}\" added. Press Build now in Settings › Guides to download it."));
                     return redirect(&ctx, "guides");
                 }
                 Err(e) => app.flash(&ctx, "error", format!("{e:#}")),

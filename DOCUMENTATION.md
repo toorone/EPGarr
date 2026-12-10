@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.15**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.16**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -14,7 +14,7 @@ _This document describes EPGarr **0.15.15**. It is updated with every release; w
 6. [Dashboard](#6-dashboard)
 7. [TV Guide](#7-tv-guide)
 8. [Activity](#8-activity)
-9. [Guides: XML Guides and Local Lineup](#9-guides-xml-guides-and-local-lineup)
+9. [Guides and Local Lineup](#9-guides-and-local-lineup)
 10. [Settings](#10-settings)
 11. [How a guide is built](#11-how-a-guide-is-built)
 12. [Where the extras come from](#12-where-the-extras-come-from)
@@ -103,7 +103,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.15`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.16`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -111,10 +111,10 @@ Image tags: `latest` is the newest release, and every release has its number, e.
 
 1. **Create your account.** The first person to open the pages makes the first account, an admin. Do this right after installing.
 2. **Get started** then shows on the Dashboard with three steps. It stays until there is a guide and the key step is done:
-   1. **Add your first guide**: an XMLTV source (**Add a guide**), or your local channels (**Local Lineup**: zip code, provider, **Make a guide**; cable and satellite need a Schedules Direct account). See [Guides](#9-guides-xml-guides-and-local-lineup).
+   1. **Add your first guide**: an XMLTV source (**Add a guide**), or your local channels (**Local Lineup**: zip code, provider, **Make a guide**; cable and satellite need a Schedules Direct account). See [Guides](#9-guides-and-local-lineup).
    2. **Keys for artwork and info** (optional; guides from Schedules Direct already have descriptions, cast and artwork): a TMDB key (free) and, if you have one, your own TheSportsDB key. Each field has a button to the site where you get it. **Skip** ends this step; keys can be added later in Settings › Artwork & info.
    3. **Build it and add it to your media server.** If your media server reaches EPGarr at another address than your browser does, set it in Settings › Advanced › Address.
-3. Press **Build now** on the guide's card in Guides. Follow it on the Activity page.
+3. Press **Build now** on the guide's card in Settings › Guides. Follow it on the Activity page.
 
 Without a TMDB key a guide still gets channel logos, TVmaze, TheSportsDB and categories. IMDb star ratings need a match from TMDB (or one you made yourself).
 
@@ -127,7 +127,7 @@ http://<server>:8080/guides/<name>.xml
 http://<server>:8080/guides/<name>.xml.gz
 ```
 
-Copy one from the Dashboard, from the guide's card in Guides, or with **Copy address** in the TV Guide. The **XML | GZ** switch changes which one is shown.
+Copy one from the Dashboard, from the guide's card in Settings › Guides, or with **Copy address** in the TV Guide. The **XML | GZ** switch changes which one is shown.
 
 In Emby, Plex, Jellyfin or another program that reads XMLTV, add an **XMLTV guide source** with that address. The menu names are the server's own. No login is needed for guide files and logos, so the server can fetch them.
 
@@ -140,10 +140,10 @@ Notes:
 
 ## 5. The pages
 
-The menu on the left: **Dashboard**, **TV Guide**, **Guides**, **Activity**, **Settings**. Viewers only have the TV Guide.
+The menu on the left: **Dashboard**, **TV Guide**, **Activity**, **Settings**. Viewers only have the TV Guide.
 
 - **TV Guide** (admins) shows an arrow when you point at it, and a list to its right: **XML Lineup**, the guide grid of your built guides ([TV Guide](#7-tv-guide)), and **Local Lineup**, the channels at a zip code. Clicking TV Guide itself opens the grid. On a phone or tablet, where nothing can be pointed at, tapping TV Guide opens the list; tap outside it to close it.
-- **Guides** opens the XML Guides page: add, edit and build your guides.
+- Your guides (add, edit, build) are in **Settings › Guides**, the first tab of Settings.
 
 - The **Activity** entry lights up while something runs.
 - Above your name: the **version** (it links to the changelog) and **Live**. When a newer release is out, the version turns into "v… available".
@@ -254,13 +254,13 @@ Three tabs at the top: **Lookups** (the first four below), **Builds** and **Log*
 - **Guide build** (Builds tab): **Build all guides now**, or **Cancel** while something runs; and for each guide its status, last update, channels and **Build now**. Cancelling keeps the previous guide files and everything looked up so far.
 - **Log** (Log tab): the end of EPGarr's log, live, in colour: errors red, warnings orange (also cancelled and slowed-down lookups), finished steps green, starts blue, the heading of each guide's build bold white; the time is grey, the guide's name purple and service names blue.
 
-## 9. Guides: XML Guides and Local Lineup
+## 9. Guides and Local Lineup
 
-Your guides are on **Guides** in the menu (the XML Guides page). **Local Lineup**, the channels at a zip code, is under **TV Guide** in the menu.
+Your guides are in **Settings › Guides**. **Local Lineup**, the channels at a zip code, is under **TV Guide** in the menu.
 
-### XML Guides
+### Guides
 
-**Guides** (the XML Guides page). Every guide has its own source and settings, and is its own file.
+**Settings › Guides** (the first tab; the menu lights Settings). Every guide has its own source and settings, and is its own file.
 
 ### Add or edit a guide
 
@@ -353,7 +353,7 @@ Your matches are used by the XMLTV export, and kept when the lineup is fetched a
 - **Export M3U**: `lineup.m3u` (`lineup-2.m3u` for tab 2 and so on), one entry per channel with `tvg-id`, `tvg-chno`, `tvg-name`, a logo (from the matched guide channel if the lineup has none), `tvc-guide-stationid` if known, and `group-title` Local, National, Provider or File. The stream address is made from **Stream address for the M3U** in Settings › Schedules Direct & lineups (default `http://hdhomerun.local:5004/auto/v{number}`, for an HDHomeRun). Channels from a Gracenote-ID file keep their own address. Channels without a number are left out when the address needs `{number}`.
 - **Export XMLTV**: `lineup.xml` (`lineup-2.xml` for tab 2), the channels with these ids, and the programmes of those found in your guides (fuzzy matches too) from the TV Guide's data, as of the last build.
 
-**Make a guide** (for a Schedules Direct lineup in your account, or a Gracenote-ID file) adds a guide on XML Guides whose source is that lineup; press **Build now** there.
+**Make a guide** (for a Schedules Direct lineup in your account, or a Gracenote-ID file) adds a guide in Settings › Guides whose source is that lineup; press **Build now** there.
 
 What is saved, for each tab: the zip code, distance, provider, the national-networks box, the channels you unticked, your numbers and your matches (tab 1 as `lineup_zip` and so on, tab 2 as `lineup_zip_2`; all are in backups). EPGarr keeps no lineup database of its own: lineups are fetched when the page is shown.
 
@@ -369,7 +369,7 @@ A Gracenote-ID guide needs a Schedules Direct account too: Schedules Direct is w
 
 ## 10. Settings
 
-The sections are tabs across the top: Artwork & info, Channel logos, Lineups, Users, Backups, Advanced. Changes are saved with the **Save settings** bar that appears at the bottom as soon as something changed ("You have unsaved changes", with **Discard**). They apply from the next build. Saving also tests the internet connection, the TMDB key and the first guide's source (see Advanced).
+The sections are tabs across the top: **Guides** (your guides: see [Guides](#guides)), Artwork & info, Channel logos, Schedules Direct & lineups, Users, Backups, Advanced. Guides is a page of its own with the same tabs on top; it has no Save bar, as each guide is saved by itself. Changes are saved with the **Save settings** bar that appears at the bottom as soon as something changed ("You have unsaved changes", with **Discard**). They apply from the next build. Saving also tests the internet connection, the TMDB key and the first guide's source (see Advanced).
 
 ### Artwork & info
 
