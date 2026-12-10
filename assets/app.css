@@ -1128,3 +1128,42 @@ input.ln-num:placeholder-shown { border-color: var(--line); border-style: dashed
 .ln-gc-item[hidden] { display: none; }
 #ln-dlg-q { width: 100%; max-width: none; }
 .ln-table input[type="checkbox"] { margin: 0; }
+
+/* ---------- depth: drop shadows so cards, tabs and the menu stand off the page ---------- */
+:root {
+  --rim: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.55), 0 6px 14px rgba(0, 0, 0, 0.35), 0 16px 36px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 2px 4px rgba(0, 0, 0, 0.6), 0 10px 22px rgba(0, 0, 0, 0.4), 0 28px 56px rgba(0, 0, 0, 0.55);
+  --nav-shadow: 8px 0 30px rgba(0, 0, 0, 0.45);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --rim: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --shadow-2: 0 1px 2px rgba(15, 23, 42, 0.08), 0 6px 14px rgba(15, 23, 42, 0.07), 0 14px 32px rgba(15, 23, 42, 0.09);
+    --shadow-3: 0 2px 4px rgba(15, 23, 42, 0.1), 0 10px 20px rgba(15, 23, 42, 0.09), 0 24px 48px rgba(15, 23, 42, 0.14);
+    --nav-shadow: 6px 0 24px rgba(15, 23, 42, 0.08);
+  }
+}
+.card, .tile { box-shadow: var(--shadow-2), var(--rim); }
+.card:hover, .tile:hover { box-shadow: var(--shadow-3), var(--rim); }
+.guide-card { transition: box-shadow 0.2s, transform 0.2s; }
+.guide-card:hover { transform: translateY(-2px); }
+.nav { box-shadow: var(--nav-shadow); z-index: 10; }
+.nav a.item.active { box-shadow: inset 3px 0 0 var(--accent), 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(95, 182, 255, 0.16); }
+.page-tabs { box-shadow: var(--shadow-2), var(--rim); }
+.page-tabs a.active { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(95, 182, 255, 0.22); }
+.pill { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.src-tag { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+.mfa-note, .start-card { box-shadow: var(--shadow-2), var(--rim); }
+@media (prefers-color-scheme: light) {
+  .nav a.item.active { box-shadow: inset 3px 0 0 var(--accent), 0 2px 6px rgba(15, 23, 42, 0.08); }
+  .page-tabs a.active { box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(31, 116, 209, 0.2); }
+  .pill, .src-tag { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+}
+@media (max-width: 760px) { .nav { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); } .guide-card:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .guide-card:hover { transform: none; } }
+@media (prefers-color-scheme: light) {
+  .src-tag.src-sd { color: #1f6fb8; border-color: rgba(31, 111, 184, 0.35); }
+  .src-tag.src-public { color: #6a43c9; border-color: rgba(106, 67, 201, 0.35); }
+  .src-tag.src-file { color: #2f7d32; border-color: rgba(47, 125, 50, 0.35); }
+}

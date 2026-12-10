@@ -4,6 +4,14 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.17 — 2026-12-10: more depth
+
+### Changed
+- Drop shadows: cards, tiles, tabs and the menu now stand off the page
+  (deeper shadows, a faint light edge on top, guide cards lift a little on
+  hover), in the dark and the light look.
+- Light look: the source tags on guide cards are easier to read.
+
 ## 0.15.16 — 2026-12-10: Guides moves into Settings
 
 ### Changed
