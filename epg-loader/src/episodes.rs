@@ -55,12 +55,20 @@ pub fn wants(p: &ProgInfo) -> Option<(String, String, u32, u32)> {
     (norm.chars().count() >= 2).then(|| (norm, title.to_string(), s, e))
 }
 
-/// "S01E05" -> (1, 5).
+/// "S01E05", "S1 E5" or "s01e05" (as sources write them on screen) -> (1, 5).
 pub fn season_episode(label: &str) -> Option<(u32, u32)> {
-    let rest = label.strip_prefix('S')?;
+    let compact: String = label.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase();
+    let rest = compact.strip_prefix('S')?;
     let (s, e) = rest.split_once('E')?;
-    let s: u32 = s.parse().ok()?;
-    let e: u32 = e.parse().ok()?;
+    let digits = |x: &str| -> Option<u32> {
+        let d: String = x.chars().take_while(char::is_ascii_digit).collect();
+        (!d.is_empty() && d.len() <= 4).then(|| d.parse().ok()).flatten()
+    };
+    // Nothing but the numbers (a trailing part such as "/10" or "P2" is not an episode).
+    if !s.chars().all(|c| c.is_ascii_digit()) || !e.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let (s, e) = (digits(s)?, digits(e)?);
     (s > 0 && e > 0).then_some((s, e))
 }
 
@@ -348,6 +356,10 @@ mod tests {
         assert_eq!(season_episode("S12E101"), Some((12, 101)));
         assert_eq!(season_episode("E05"), None);
         assert_eq!(season_episode("S00E01"), None);
+        assert_eq!(season_episode("S3 E2"), Some((3, 2)));
+        assert_eq!(season_episode("s03e07"), Some((3, 7)));
+        assert_eq!(season_episode("Season 3"), None);
+        assert_eq!(season_episode("S3 E2 P1"), None);
     }
 
     #[test]

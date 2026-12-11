@@ -4,6 +4,17 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## Unreleased
+
+### Fixed
+- **Tags from episode dates came late.** The guides were only rebuilt with
+  them after the whole background lookup run, including every TMDB title,
+  which can take hours. They are now rebuilt as soon as the episode dates
+  are in.
+- **Episode numbers written as "S3 E2"** (with a space, or in small letters,
+  as many sources write them on screen) are now read, so those programmes
+  get NEW and REPEAT too. Before, only "S03E02" was.
+
 ## 0.15.25 — 2026-12-10: tags from the lookups
 
 ### Added

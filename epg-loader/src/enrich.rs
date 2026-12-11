@@ -192,12 +192,27 @@ async fn sports_pass(conn: &Connection, cfg: &Config, opts: Opts) -> Result<usiz
     sportsdb::run(conn, &cfg.base_dir, &url, &sportsdb::Pace::default()).await
 }
 
-/// Episode air dates at TVmaze (for NEW, REPEAT and PREMIERE). Returns how many series were found.
+/// Episode air dates at TVmaze (for NEW, REPEAT and PREMIERE). Returns how many series were
+/// found and not yet in the guides. They are much quicker than the TMDB lookups, so the
+/// guides are rebuilt with them right away instead of after TMDB is done.
 async fn episodes_pass(conn: &Connection, cfg: &Config, opts: Opts) -> Result<usize> {
     if opts.no_tmdb || !cfg.tvmaze {
         return Ok(0);
     }
-    episodes::run(conn, &cfg.base_dir, &cfg.tvmaze_url, &CANCEL).await
+    let found = episodes::run(conn, &cfg.base_dir, &cfg.tvmaze_url, &CANCEL).await?;
+    if found == 0 || opts.dry_run {
+        return Ok(found);
+    }
+    println!("Episode dates: rebuilding the guides with the dates of {found} series");
+    match build_guides(conn, cfg, None, false, opts).await {
+        Ok(Outcome::Built) => Ok(0),
+        // A build is running, or it failed: the rebuild at the end adds them.
+        Ok(_) => Ok(found),
+        Err(e) => {
+            eprintln!("warning: rebuilding the guides with the episode dates: {e:#}");
+            Ok(found)
+        }
+    }
 }
 
 /// TMDB and TVmaze, when there is a TMDB key.

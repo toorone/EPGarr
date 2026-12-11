@@ -471,7 +471,7 @@ tv-logos is searched in the channel's country (the end of its id, like `BBCOne.u
 
 For programmes with an episode number that TMDB has no match, or no poster, for. Poster (it replaces the source's), and a description if there is none. Kept 30 days (not found: 14). One guide at a time, about two requests a second.
 
-**Episode dates.** For series whose programmes have season and episode numbers but no NEW or REPEAT from the source, the list of episodes with the time each first aired (one request per series), for the tags (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**; kept 7 days (series get new episodes; not found: 14).
+**Episode dates.** For series whose programmes have season and episode numbers but no NEW or REPEAT from the source, the list of episodes with the time each first aired (one request per series), for the tags (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**, next to TMDB; when they are in, the guides are rebuilt at once (without waiting for TMDB). Kept 7 days (series get new episodes; not found: 14). The first time this takes about half a second per series; the Log tab shows the progress ("Episode dates: …"). It needs **Keep looking up … in the background** on.
 
 ### TheSportsDB
 
