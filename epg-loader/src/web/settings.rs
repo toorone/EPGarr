@@ -346,7 +346,7 @@ fn setting_ok(key: &str, value: &str) -> bool {
         "backup_keep" => value.parse::<usize>().is_ok_and(|n| (1..=BACKUP_MAX).contains(&n)),
         "refresh_hours" => value.parse::<f64>().is_ok_and(|h| (0.5..=168.0).contains(&h)),
         "logo_source" => ["iptv-org", "off"].contains(&value),
-        "tmdb_background" | "imdb_ratings" | "replace_source" | "tvmaze" | "sportsdb" | "update_check" | "setup_done" => ["0", "1"].contains(&value),
+        "tmdb_background" | "imdb_ratings" | "replace_source" | "tvmaze" | "genres" | "sportsdb" | "update_check" | "setup_done" => ["0", "1"].contains(&value),
         "sd_username" => value.len() <= 80 && !value.chars().any(char::is_control),
         "sd_password" => value.is_empty() || (value.len() == 40 && value.bytes().all(|c| c.is_ascii_hexdigit())),
         "sd_days" => value.parse::<u32>().is_ok_and(|n| (1..=21).contains(&n)),
@@ -621,6 +621,8 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <p class="hint">Off: only what the source is missing is filled in. The source's own descriptions and categories are always kept.</p>
 <label class="check"><input type="checkbox" name="tvmaze" value="1"{c_tvmaze}> Use TVmaze for series TMDB has no match or poster for, and episode dates (NEW, REPEAT, PREMIERE)</label>
 <p class="hint">Free, no key needed.</p>
+<label class="check"><input type="checkbox" name="genres" value="1"{c_genres}> Add genres from the lookups (Thriller, Crime, …) as extra categories</label>
+<p class="hint">From TMDB, and TVmaze for series, in the language above. The main group stays as it is; genres the source already has are not added again.</p>
 <label class="check"><input type="checkbox" name="sportsdb" value="1"{c_sports}> Use TheSportsDB for sports matches: posters, and LIVE at kick-off</label>
 <p class="hint">Uses the TheSportsDB key above.</p>
 </section>
@@ -714,6 +716,7 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         c_bg = checked(on("tmdb_background", "1", "0")),
         c_imdb = checked(on("imdb_ratings", "1", "0")),
         c_tvmaze = checked(on("tvmaze", "1", "0")),
+        c_genres = checked(on("genres", "1", "0")),
         c_replace = checked(on("replace_source", "1", "0")),
         c_sports = checked(on("sportsdb", "1", "0")),
         tmdb_url = super::dash::TMDB_KEY_URL,
@@ -810,7 +813,7 @@ fn save_settings(app: &Shared, ctx: &Ctx, f: &Posted) -> Response {
     }
     kv.push(("backup_keep", keep.unwrap_or(BACKUP_DEFAULT).to_string()));
     kv.push(("logo_source", if f.has("logo_source") { "iptv-org" } else { "off" }.into()));
-    for k in ["tmdb_background", "imdb_ratings", "replace_source", "tvmaze", "sportsdb", "update_check", "allow_lan_sources"] {
+    for k in ["tmdb_background", "imdb_ratings", "replace_source", "tvmaze", "genres", "sportsdb", "update_check", "allow_lan_sources"] {
         kv.push((k, if f.has(k) { "1" } else { "0" }.into()));
     }
     let sk = f.get("sportsdb_key").trim().to_string();

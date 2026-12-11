@@ -52,6 +52,8 @@ pub struct Config {
     pub replace_source: bool,
     /// Ask TVmaze about series TMDB has no match or poster for.
     pub tvmaze: bool,
+    /// Add the matches' genres (Thriller, Crime, …) as extra categories.
+    pub genres: bool,
     pub tvmaze_url: String,
     /// Seconds of TVmaze lookups per build; the background lookups do the rest.
     pub tvmaze_time_budget: u64,
@@ -95,6 +97,7 @@ impl Default for Config {
             imdb_ratings_url: "https://datasets.imdbws.com/title.ratings.tsv.gz".into(),
             replace_source: true,
             tvmaze: true,
+            genres: true,
             tvmaze_url: "https://api.tvmaze.com/singlesearch/shows".into(),
             tvmaze_time_budget: 60,
             sportsdb: true,
@@ -141,6 +144,10 @@ impl Config {
             replace_source: match get("replace_source") {
                 Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),
                 None => d.replace_source,
+            },
+            genres: match get("genres") {
+                Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),
+                None => d.genres,
             },
             tvmaze: match get("tvmaze") {
                 Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),

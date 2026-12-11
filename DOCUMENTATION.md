@@ -185,6 +185,7 @@ TV Guide › **XML Lineup** in the menu. The guide as it was built, channel by c
 | ‹ day › | The day before and after |
 | Now | Today, at the present time (the red line) |
 | Group chips (All, Kids, News, …) | Only channels of that group |
+| Genre chips (after the group chips: Comedy, Crime, …) | Only channels with a programme of that genre on the day shown; their other programmes are greyed out. Works with a group chip and the search. The guide's 40 most common genres, the source's own included |
 | Guide name | Choose another guide. **+ Add guide…** for admins. The last one is remembered. |
 | Copy address | The guide's address for a media server |
 | Channels / Programmes | What the search box searches |
@@ -386,11 +387,12 @@ The sections are tabs across the top: **Guides** (your guides: see [Guides](#gui
 |---|---|---|
 | TMDB API key or read access token | none | v3 key or v4 token. Once saved only its last 4 characters are shown; leave the field empty to keep it, or tick **Remove the saved key**. |
 | TheSportsDB API key | the free key `123` | Your own (paid) key has higher limits. Letters and digits. |
-| Language | English (United States) | For titles and descriptions from TMDB |
+| Language | English (United States) | For titles, descriptions and genre names from TMDB |
 | Rating country | United States | Whose age ratings to use |
 | Keep looking up titles and sports matches in the background until all are done | on | See [Background lookups](#14-background-lookups) |
 | Look up every programme and use what the services find, even when the source has its own poster or rating | on | Off: only what the source is missing is filled in. The source's own descriptions and categories are always kept. Guides from Schedules Direct always keep their own (as if off). |
 | Add IMDb star ratings | on | e.g. 7.8/10, for titles with at least 50 votes. IMDb data is for personal, non-commercial use. |
+| Add genres from the lookups | on | The match's genres as extra categories (see [Categories](#13-categories-groups)) |
 | Use TVmaze | on | For series TMDB has no match or no poster for, groups nothing else gives, and the episode dates for NEW, REPEAT and PREMIERE |
 | Use TheSportsDB | on | Posters for sports matches, and LIVE at their kick-off |
 
@@ -495,6 +497,8 @@ Each programme gets one main category, unless it already has it: **Movie, Series
 5. Series, if it has an episode number.
 
 Titles that nothing gives a group are looked up on TVmaze (in the build, then in the background lookups), also when the source already has a poster and a rating. News, Weather, Sports and filler such as "Paid Programming" are never looked up. A build's details show how many groups came from TVmaze.
+
+**Genres.** Next to the main group, a programme gets its match's genres as more `<category>` elements: TMDB's (Action, Comedy, Crime, Drama, Thriller, …; for series also "Sci-Fi & Fantasy", "Action & Adventure" and the like, as TMDB names them), and for series TVmaze's (also Medical, Legal, Espionage, Travel, Food, …). Genres the source already has and the main group are not added again. The names are in the **Language** set above, from TMDB's genre lists (fetched with a TMDB key, once a month); TVmaze's genres that TMDB also has get the same names, the others stay in English. Without a key, or until the lists are fetched, the names are English. Media servers show these as the programme's genres; the TV Guide shows them in a programme's details and as genre chips. Turn it off with **Add genres from the lookups** in Settings › Artwork & info. A build's details show how many were added.
 
 Weather comes from the source's categories ("Weather", "Forecast", "Meteorology") and from title words such as weather, forecast, AccuWeather, WeatherNation and "storm tracker". TVmaze has no weather type, so it only helps for news shows named like a forecast.
 

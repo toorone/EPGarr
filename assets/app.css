@@ -508,6 +508,8 @@ main.wide { max-width: none; }
 }
 .g-chip-dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--gc); box-shadow: 0 0 8px var(--gc); }
 .g-chip-n { opacity: 0.6; font-variant-numeric: tabular-nums; }
+.g-chip-sep { flex: none; width: 1px; align-self: stretch; margin: 0.2rem 0.3rem; background: var(--line, rgba(255, 255, 255, 0.12)); }
+.g-genre { --gc: var(--muted); white-space: nowrap; }
 
 .g-wrap {
   position: relative; min-height: 360px;
@@ -561,6 +563,8 @@ main.wide { max-width: none; }
 .g-p:hover, .g-p:focus-visible { outline: none; z-index: 1; background: color-mix(in srgb, var(--gc) 20%, var(--panel-2)); box-shadow: var(--shadow-3); }
 .g-p.on { background: color-mix(in srgb, var(--gc) 22%, var(--panel-2)); border-color: color-mix(in srgb, var(--gc) 45%, transparent); }
 .g-p.past { opacity: 0.5; }
+.g-p.dim { opacity: 0.28; }
+.g-p.dim.past { opacity: 0.18; }
 .g-p.sel { box-shadow: 0 0 0 2px var(--accent), var(--shadow-3); }
 .g-t { font-size: 0.85rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Live, New, Repeat… on a programme (before its title) and in its details. */

@@ -29,6 +29,20 @@ update.
   out of the News rules.
 
 ### Added
+- **Genres as extra categories.** Next to the main group (which stays as it
+  is), each programme gets its match's genres as more `<category>` elements:
+  TMDB's (Thriller, Crime, Comedy, …), and TVmaze's for series (also
+  Medical, Legal, Travel and the like). Genres the source already has, and
+  the main group, are not added again. TMDB's names are in the language set
+  in Settings (its genre lists, fetched once a month); TVmaze's genres that
+  TMDB also has use the same names, the others stay in English. Media
+  servers show them as the programme's genres. Switch: Settings › Artwork &
+  info › **Add genres from the lookups** (on).
+- **Genre chips in the TV Guide**, after the group chips: the guide's 40
+  most common genres (the source's own included). One picked shows only the
+  channels with such a programme that day, and greys out their other
+  programmes. It works together with a group chip and the channel search.
+- A build's details: **Genres added**.
 - **Groups from TVmaze.** A programme that gets no group from the source's
   categories, TMDB or the title words now takes one from its TVmaze show:
   type News → News, Sports → Sports, Documentary → Documentary, genre

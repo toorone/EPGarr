@@ -488,6 +488,22 @@ impl Tmdb {
         self.auth_failed.load(Ordering::Relaxed)
     }
 
+    /// TMDB's genre names (films and series) in the configured language: (id, name).
+    pub async fn genre_names(&self) -> Result<Vec<(u64, String)>> {
+        let mut out = Vec::new();
+        for path in ["/genre/movie/list", "/genre/tv/list"] {
+            let v = self.get_json(path, &[]).await?;
+            for g in v.get("genres").and_then(Value::as_array).into_iter().flatten() {
+                if let (Some(id), Some(name)) = (g.get("id").and_then(Value::as_u64), g.get("name").and_then(Value::as_str)) {
+                    if !name.trim().is_empty() {
+                        out.push((id, name.trim().to_string()));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     async fn get_json(&self, path: &str, params: &[(&str, &str)]) -> Result<Value> {
         let url = format!("{API_BASE}{path}");
         let mut attempt = 0u64;

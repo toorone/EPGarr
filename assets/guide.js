@@ -22,6 +22,8 @@
     min: 0, max: 0, now: Math.floor(Date.now() / 1000),
     dayStart: 0, dayEnd: 0,
     group: '', query: '',
+    genre: '',           // a genre chip: only channels with such a programme that day
+    genreCh: null,       // Set of those channels' positions (null while loading)
     cache: new Map(),    // pos -> programmes for the current day
     pending: new Set(),
     gen: 0,              // goes up when the guide's data changed
@@ -225,6 +227,7 @@
       b.dataset.stop = p[3];
       if (p[2] <= S.now && p[3] > S.now) b.classList.add('on');
       if (p[3] <= S.now) b.classList.add('past');
+      if (S.genre && (p[8] ? String(p[8]).split(',') : []).indexOf(S.genre) < 0) b.classList.add('dim');
       var t = make('span', 'g-t');
       var flags = tagList(p[7]).filter(function (f) { return GRID_TAGS[f]; });
       flags.forEach(function (f) { t.appendChild(make('span', tagClass(f), f)); });
@@ -334,17 +337,57 @@
   corner.appendChild(sortWrap);
   showSort();
 
-  function applyFilter() {
+  // The channels to show: the group chip, the genre chip and the channel search.
+  function keep(c) {
     var q = S.query.toLowerCase();
-    S.rows = sortRows(S.channels.filter(function (c) {
-      if (S.group && c[4] !== S.group) return false;
-      return !q || c[2].toLowerCase().indexOf(q) >= 0 || c[1].toLowerCase().indexOf(q) >= 0;
-    }));
+    if (S.group && c[4] !== S.group) return false;
+    if (S.genre && !(S.genreCh && S.genreCh.has(c[0]))) return false;
+    return !q || c[2].toLowerCase().indexOf(q) >= 0 || c[1].toLowerCase().indexOf(q) >= 0;
+  }
+
+  function applyFilter() {
+    S.rows = sortRows(S.channels.filter(keep));
     scroller.scrollTop = 0;
     resetRows();
   }
 
-  function buildChips(groups) {
+  // A genre chip: ask which channels have such a programme on the day shown.
+  function loadGenre() {
+    if (!S.genre) { S.genreCh = null; applyFilter(); return; }
+    var g = S.genre, day = S.dayStart;
+    getJSON('genre=' + encodeURIComponent(g) + '&from=' + S.dayStart + '&to=' + S.dayEnd).then(function (j) {
+      if (g !== S.genre || day !== S.dayStart) return;
+      S.genreCh = new Set(j.ch);
+      applyFilter();
+    }).catch(function (e) {
+      status.hidden = false;
+      status.textContent = 'Could not load the genre: ' + e.message;
+    });
+  }
+
+  function buildGenreChips(genres) {
+    if (!genres.length) return;
+    chipsBox.appendChild(make('span', 'g-chip-sep'));
+    genres.forEach(function (g) {
+      var b = make('button', 'g-chip g-genre');
+      b.type = 'button';
+      b.dataset.genre = g[0];
+      b.appendChild(document.createTextNode(g[0]));
+      b.appendChild(make('span', 'g-chip-n', g[1].toLocaleString()));
+      b.setAttribute('aria-pressed', g[0] === S.genre ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        S.genre = S.genre === g[0] ? '' : g[0];
+        S.genreCh = null;
+        chipsBox.querySelectorAll('.g-genre').forEach(function (n) {
+          n.setAttribute('aria-pressed', n.dataset.genre === S.genre ? 'true' : 'false');
+        });
+        loadGenre();
+      });
+      chipsBox.appendChild(b);
+    });
+  }
+
+  function buildChips(groups, genres) {
     var all = [['', S.channels.length]].concat(groups);
     all.forEach(function (g) {
       var b = make('button', 'g-chip g-' + (g[0] ? slug(g[0]) : 'all'));
@@ -355,13 +398,14 @@
       b.setAttribute('aria-pressed', g[0] === S.group ? 'true' : 'false');
       b.addEventListener('click', function () {
         S.group = S.group === g[0] ? '' : g[0];
-        chipsBox.querySelectorAll('.g-chip').forEach(function (n, k) {
+        chipsBox.querySelectorAll('.g-chip:not(.g-genre)').forEach(function (n, k) {
           n.setAttribute('aria-pressed', all[k][0] === S.group ? 'true' : 'false');
         });
         applyFilter();
       });
       chipsBox.appendChild(b);
     });
+    buildGenreChips(genres || []);
   }
 
   // ---------- days
@@ -374,6 +418,8 @@
     S.pending.clear();
     buildFrame();
     if (keepScroll) scroller.scrollLeft = left;
+    // Another day has other programmes of the genre.
+    if (S.genre) { S.genreCh = null; loadGenre(); }
   }
 
   function goNow() {
@@ -705,8 +751,10 @@
     var d = e.detail;
     var idx = S.rows.findIndex(function (c) { return c[0] === d.ch; });
     if (idx < 0) {
-      // Filtered out by a group or channel search: show all channels again.
+      // Filtered out by a group, genre or channel search: show all channels again.
       S.group = '';
+      S.genre = '';
+      S.genreCh = null;
       S.query = '';
       chipsBox.querySelectorAll('button').forEach(function (n, k) { n.setAttribute('aria-pressed', k === 0 ? 'true' : 'false'); });
       applyFilter();
@@ -737,13 +785,11 @@
       S.min = j.min;
       S.max = j.max;
       if (S.group && !(j.groups || []).some(function (g) { return g[0] === S.group; })) S.group = '';
+      if (S.genre && !(j.genres || []).some(function (g) { return g[0] === S.genre; })) { S.genre = ''; S.genreCh = null; }
       chipsBox.textContent = '';
-      buildChips(j.groups || []);
-      var q = S.query.toLowerCase();
-      S.rows = sortRows(S.channels.filter(function (c) {
-        if (S.group && c[4] !== S.group) return false;
-        return !q || c[2].toLowerCase().indexOf(q) >= 0 || c[1].toLowerCase().indexOf(q) >= 0;
-      }));
+      buildChips(j.groups || [], j.genres || []);
+      if (S.genre) loadGenre();
+      S.rows = sortRows(S.channels.filter(keep));
       el('g-prev').disabled = S.dayStart <= localMidnight(S.min);
       el('g-next').disabled = S.dayEnd >= S.max;
       resetRows();
@@ -769,7 +815,7 @@
       S.group = back.group;
       S.rows = sortRows(S.channels.filter(function (c) { return c[4] === S.group; }));
     }
-    buildChips(j.groups || []);
+    buildChips(j.groups || [], j.genres || []);
     var today = localMidnight(Date.now() / 1000);
     var start = (today < localMidnight(S.min) || today >= S.max) ? localMidnight(S.min) : today;
     if (back && back.day && back.day >= localMidnight(S.min) && back.day < S.max) {

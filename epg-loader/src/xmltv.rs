@@ -113,11 +113,13 @@ pub struct ProgPlan {
     /// Tags from the lookups (`TAG_LIVE`, `TAG_NEW`, `TAG_REPEAT`, `TAG_PREMIERE`), added as
     /// <live/>, <new/>, <previously-shown/> and <premiere/>.
     pub tags: u8,
+    /// Genres from the lookups, added as more <category> elements after `category`.
+    pub genres: Vec<String>,
 }
 
 impl ProgPlan {
     fn has_additions(&self) -> bool {
-        self.desc.is_some() || self.category.is_some() || self.icon.is_some() || self.rating.is_some() || self.star.is_some() || self.tags != 0
+        self.desc.is_some() || self.category.is_some() || !self.genres.is_empty() || self.icon.is_some() || self.rating.is_some() || self.star.is_some() || self.tags != 0
     }
 }
 
@@ -443,6 +445,9 @@ fn write_prog_additions<T: Write>(w: &mut Writer<T>, p: &ProgPlan) -> Result<()>
     if let Some(c) = &p.category {
         write_text_el(w, "category", c)?;
     }
+    for g in &p.genres {
+        write_text_el(w, "category", g)?;
+    }
     if let Some(i) = &p.icon {
         write_icon(w, i)?;
     }
@@ -697,7 +702,7 @@ mod tests {
         logos.insert("EmptyIcon.uk".to_string(), "https://x/e.png".to_string());
         logos.insert("NoLogo.ca".to_string(), "https://x/n.png".to_string());
         let plans = vec![
-            ProgPlan { category: Some("Movie".into()), ..Default::default() },
+            ProgPlan { category: Some("Movie".into()), genres: vec!["Thriller".into(), "Crime".into()], ..Default::default() },
             ProgPlan {
                 icon: Some("https://image.tmdb.org/t/p/w500/p.jpg".into()),
                 rating: Some(("VCHIP".into(), "TV-PG".into())),
@@ -724,7 +729,7 @@ mod tests {
         let s = scan(&out).unwrap();
         assert!(s.channels.iter().all(|c| c.has_icon));
         assert_eq!(s.programmes.len(), 3);
-        assert_eq!(s.programmes[0].categories, vec!["Film".to_string(), "Movie".to_string()]);
+        assert_eq!(s.programmes[0].categories, vec!["Film", "Movie", "Thriller", "Crime"], "genres follow the main group");
         let p1 = &s.programmes[1];
         assert!(p1.has_icon && p1.has_rating && p1.has_desc);
         assert_eq!(tag_list(p1.tags).as_deref(), Some("New,Premiere"), "tags from the lookups are written");

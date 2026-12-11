@@ -224,7 +224,7 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
         }
         let list = ch.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",");
         let sql = format!(
-            "SELECT id, channel_pos, start, stop, title, episode, group_name, tags FROM guide_programmes
+            "SELECT id, channel_pos, start, stop, title, episode, group_name, tags, genres FROM guide_programmes
              WHERE guide_id = ?1 AND channel_pos IN ({list}) AND start < ?2 AND stop > ?3 ORDER BY channel_pos, start"
         );
         let mut st = conn.prepare(&sql)?;
@@ -233,11 +233,27 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
                 Ok(json!([
                     r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?,
                     r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?,
-                    r.get::<_, Option<String>>(7)?
+                    r.get::<_, Option<String>>(7)?, r.get::<_, Option<String>>(8)?
                 ]))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         return Ok((StatusCode::OK, json!({ "ch": ch, "from": from, "to": to, "progs": rows })));
+    }
+
+    // A genre chip: the channels with a programme of that genre between `from` and `to`.
+    if let Some(genre) = q.get("genre") {
+        let from: i64 = q.get("from").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let to: i64 = q.get("to").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let genre = genre.trim();
+        if genre.is_empty() || genre.contains(',') || to <= from || to - from > MAX_SPAN {
+            return Ok((StatusCode::BAD_REQUEST, json!({ "error": "bad request" })));
+        }
+        let mut st = conn.prepare(
+            "SELECT DISTINCT channel_pos FROM guide_programmes
+             WHERE guide_id = ?1 AND start < ?2 AND stop > ?3 AND genres IS NOT NULL AND instr(',' || genres || ',', ',' || ?4 || ',') > 0",
+        )?;
+        let ch = st.query_map(params![gid, to, from, genre], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        return Ok((StatusCode::OK, json!({ "genre": genre, "from": from, "ch": ch })));
     }
 
     if let Some(term) = q.get("search") {
@@ -283,6 +299,11 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
     let groups = st
         .query_map(params![gid], |r| Ok(json!([r.get::<_, String>(0)?, r.get::<_, i64>(1)?])))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let genres: Value = conn
+        .query_row("SELECT genres FROM guides WHERE id = ?1", params![gid], |r| r.get::<_, String>(0))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(json!([]));
     let (min, max): (Option<i64>, Option<i64>) =
         // Two queries in one: together they would read every programme, apart each is one look at an index.
         conn.query_row(
@@ -292,6 +313,6 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
         )?;
     Ok((
         StatusCode::OK,
-        json!({ "now": timeutil::now_unix(), "min": min.unwrap_or(0), "max": max.unwrap_or(0), "groups": groups, "channels": channels }),
+        json!({ "now": timeutil::now_unix(), "min": min.unwrap_or(0), "max": max.unwrap_or(0), "groups": groups, "genres": genres, "channels": channels }),
     ))
 }

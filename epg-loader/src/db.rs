@@ -246,6 +246,19 @@ const MIGRATIONS: &[&str] = &[
     UPDATE tvmaze_cache SET fetched_at = 0 WHERE found = 1;
     ALTER TABLE tmdb_wanted ADD COLUMN needs_group INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 12: genres (Thriller, Crime, …) as extra categories: TMDB's names per language, each
+    // programme's genres and each guide's list for the TV Guide's genre chips.
+    r#"
+    CREATE TABLE tmdb_genres (
+        language   TEXT NOT NULL,
+        id         INTEGER NOT NULL,
+        name       TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL,
+        PRIMARY KEY (language, id)
+    ) WITHOUT ROWID;
+    ALTER TABLE guide_programmes ADD COLUMN genres TEXT;
+    ALTER TABLE guides ADD COLUMN genres TEXT NOT NULL DEFAULT '[]';
+    "#,
 ];
 
 pub fn open(data_dir: &Path) -> Result<Connection> {
@@ -434,6 +447,8 @@ pub struct GuideProgramme<'a> {
     pub categories: &'a [String],
     /// A category the build adds on top of `categories`.
     pub extra_category: Option<&'a str>,
+    /// Genres the build adds on top of `categories` (and the main group).
+    pub extra_genres: &'a [String],
     pub group: Option<&'a str>,
     /// Star rating shown in the TV Guide, e.g. "IMDb 7.8/10".
     pub star: Option<&'a str>,
@@ -479,7 +494,8 @@ impl Spool {
         conn.execute_batch(
             "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
              CREATE TABLE p (id INTEGER PRIMARY KEY, channel INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, title TEXT NOT NULL,
-                 sub_title TEXT, episode TEXT, descr TEXT, icon TEXT, rating TEXT, categories TEXT NOT NULL, group_name TEXT, star TEXT, tags TEXT, aired TEXT, credits TEXT);
+                 sub_title TEXT, episode TEXT, descr TEXT, icon TEXT, rating TEXT, categories TEXT NOT NULL, group_name TEXT, star TEXT, tags TEXT, aired TEXT, credits TEXT,
+                 genres TEXT);
              BEGIN;",
         )?;
         Ok(Spool { conn, path, pending: 0 })
@@ -487,16 +503,23 @@ impl Spool {
 
     pub fn add(&mut self, p: &GuideProgramme) -> Result<()> {
         let mut cats: Vec<&str> = p.categories.iter().map(String::as_str).collect();
-        if let Some(extra) = p.extra_category {
+        for extra in p.extra_category.into_iter().chain(p.extra_genres.iter().map(String::as_str)) {
             if !cats.iter().any(|c| c.eq_ignore_ascii_case(extra)) {
                 cats.push(extra);
             }
         }
+        // The genres, for the TV Guide's genre chips: every category but the main groups.
+        let genres: Vec<&str> = cats
+            .iter()
+            .map(|c| c.trim())
+            .filter(|c| !c.is_empty() && !c.contains(',') && !crate::groups::GROUPS.iter().any(|g| g.eq_ignore_ascii_case(c)))
+            .collect();
+        let genres = (!genres.is_empty()).then(|| genres.join(","));
         let cats = serde_json::to_string(&cats)?;
         self.conn
             .prepare_cached(
-                "INSERT INTO p (channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                "INSERT INTO p (channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             )?
             .execute(params![
                 p.channel as i64,
@@ -513,7 +536,8 @@ impl Spool {
                 p.star,
                 p.tags,
                 p.aired,
-                p.credits
+                p.credits,
+                genres
             ])?;
         self.pending += 1;
         if self.pending >= SPOOL_BATCH {
@@ -554,6 +578,16 @@ impl Spool {
     }
 }
 
+/// The most common genres, as JSON for the TV Guide: [["Thriller", 1234], …]. Genres on only a
+/// few programmes, and those past the first GENRE_CHIPS, are left out.
+pub const GENRE_CHIPS: usize = 40;
+fn genre_list(count: HashMap<String, i64>) -> String {
+    let mut v: Vec<(String, i64)> = count.into_iter().filter(|(_, n)| *n >= 3).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    v.truncate(GENRE_CHIPS);
+    serde_json::to_string(&v).unwrap_or_else(|_| "[]".into())
+}
+
 /// Replace the guide tables in one transaction. Readers keep seeing the
 /// previous guide until the commit; on any error nothing changes.
 /// Returns how many programmes there are.
@@ -572,11 +606,24 @@ pub fn replace_guide(conn: &Connection, guide_id: i64, channels: &[GuideChannel]
             }
         }
         let n = tx.execute(
-            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits)
-             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits
+            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres)
+             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres
              FROM spool.p ORDER BY channel, start, id",
             params![guide_id],
         )?;
+        // The genres for the TV Guide's chips: the most common first.
+        let mut count: HashMap<String, i64> = HashMap::new();
+        {
+            let mut st = tx.prepare("SELECT genres FROM spool.p WHERE genres IS NOT NULL")?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                let g: String = r.get(0)?;
+                for x in g.split(',') {
+                    *count.entry(x.to_string()).or_default() += 1;
+                }
+            }
+        }
+        tx.execute("UPDATE guides SET genres = ?1 WHERE id = ?2", params![genre_list(count), guide_id])?;
         tx.commit()?;
         Ok(n)
     })();
@@ -957,6 +1004,7 @@ mod tests {
     fn guide_is_replaced_whole() {
         let conn = open_memory();
         let cats = vec!["Film".to_string()];
+        let genres = vec!["Thriller".to_string(), "film".to_string()];
         let chans = [GuideChannel { id: "A.uk", name: "A", logo: None, group: Some("Movie".into()) }];
         let prog = |t: &'static str| GuideProgramme {
             channel: 0,
@@ -970,12 +1018,14 @@ mod tests {
             rating: None,
             categories: &cats,
             extra_category: Some("Movie"),
+            extra_genres: &genres,
             group: Some("Movie"),
             star: None,
             tags: Some("Live"),
             aired: None,
             credits: None,
         };
+        conn.execute("INSERT INTO guides (id, name, slug, source_url) VALUES (1, 'G', 'g', 'x')", []).unwrap();
         let dir = std::env::temp_dir().join(format!("epgarr-spool-{}", std::process::id()));
         let fill = |list: &[&'static str]| {
             let mut sp = Spool::create(&dir).unwrap();
@@ -995,7 +1045,14 @@ mod tests {
         let (n, c): (i64, String) = conn
             .query_row("SELECT COUNT(*), MAX(categories) FROM guide_programmes WHERE guide_id = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap();
-        assert_eq!((n, c.as_str()), (1, r#"["Film","Movie"]"#));
+        assert_eq!((n, c.as_str()), (1, r#"["Film","Movie","Thriller"]"#));
+        // The genres are every category but the main group; the guide counts them for its chips.
+        let g: String = conn.query_row("SELECT genres FROM guide_programmes WHERE guide_id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(g, "Film,Thriller");
+        let list: String = conn.query_row("SELECT genres FROM guides WHERE id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(list, "[]", "a genre on fewer than 3 programmes gets no chip");
+        let many = HashMap::from([("Thriller".to_string(), 9), ("Crime".to_string(), 12), ("Odd".to_string(), 1)]);
+        assert_eq!(genre_list(many), r#"[["Crime",12],["Thriller",9]]"#);
     }
 
     #[test]
@@ -1027,7 +1084,7 @@ mod tests {
         let mut sp = Spool::create(&dir).unwrap();
         let add = |sp: &mut Spool, channel: usize, start: i64, stop: i64, group: Option<&str>| {
             sp.add(&GuideProgramme { channel, start, stop, title: "T", sub_title: None, episode: None, desc: None, icon: None, rating: None,
-                categories: &[], extra_category: None, group, star: None, tags: None, aired: None, credits: None }).unwrap()
+                categories: &[], extra_category: None, extra_genres: &[], group, star: None, tags: None, aired: None, credits: None }).unwrap()
         };
         // Out of order; no stop: the next start, or half an hour (the last one, or the next starts at the same time).
         add(&mut sp, 0, 5000, 0, Some("News"));

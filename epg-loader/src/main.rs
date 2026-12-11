@@ -27,6 +27,7 @@ mod config;
 mod db;
 mod enrich;
 mod episodes;
+mod genres;
 mod groups;
 mod imdb;
 mod lineup;
@@ -275,6 +276,8 @@ struct Status {
     categories_by_group: BTreeMap<String, usize>,
     /// Groups that came from TVmaze's type and genres (included in categories_added).
     groups_from_tvmaze: usize,
+    /// Genres (Thriller, Crime, …) added as extra categories (not in categories_added).
+    genres_added: usize,
     /// IMDb star ratings added.
     imdb_ratings_added: usize,
     /// Posters that came from TVmaze (included in posters_added).
@@ -1036,6 +1039,7 @@ struct Added {
     cats: usize,
     cats_by_group: BTreeMap<String, usize>,
     groups_tvmaze: usize,
+    genres: usize,
     imdb: usize,
     posters_tvmaze: usize,
     posters_sportsdb: usize,
@@ -1062,6 +1066,8 @@ struct Planner<'a> {
     tvm: &'a tvmaze::Cache,
     sdb: &'a sportsdb::Cache,
     eps: &'a episodes::Cache,
+    /// Genre names, when genres are added.
+    genres: Option<&'a genres::Names>,
     imdb: &'a HashMap<String, (f64, i64)>,
     imdb_min_votes: i64,
     added: Added,
@@ -1202,6 +1208,13 @@ impl Planner<'_> {
                 *a.cats_by_group.entry(g.clone()).or_insert(0) += 1;
             }
         }
+        // Genres: TMDB's, and TVmaze's for a series (never for a film TMDB matched).
+        if let Some(names) = self.genres {
+            let film = info.is_some_and(|i| i.found && i.media_type == "movie");
+            let show = key.filter(|_| !film).and_then(|k| if k.is_tv { self.tvm.get(&k.norm).filter(|s| s.found) } else { self.tvm.group_show(k) });
+            plan.genres = names.for_programme(info, show, &p.categories, group.as_deref());
+            a.genres += plan.genres.len();
+        }
         (plan, group, needs.start)
     }
 }
@@ -1236,6 +1249,7 @@ fn plan_all(
                 rating: plan.rating.as_ref().map(|(_, v)| v.as_str()).or(p.rating.as_deref()),
                 categories: &p.categories,
                 extra_category: plan.category.as_deref(),
+                extra_genres: &plan.genres,
                 group: group.as_deref(),
                 star: plan.star.as_ref().map(|(_, v)| v.as_str()),
                 tags: xmltv::tag_list(p.tags | plan.tags).as_deref(),
@@ -1618,6 +1632,27 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
 
     let tmdb_not_found = wanted.keys().filter(|k| cache.get(k).is_some_and(|i| !i.found)).count();
 
+    // Genre names in the configured language: TMDB's lists, asked for again once a month.
+    let genre_names = if cfg.genres {
+        let mut names = genres::Names::load(conn, &cfg.language)?;
+        if online && names.is_stale() {
+            let api = Tmdb::new(client.clone(), &cfg.tmdb_api_key, &cfg.language, &cfg.rating_country, 1);
+            match api.genre_names().await {
+                Ok(list) if !list.is_empty() => {
+                    if let Err(e) = genres::save(conn, &cfg.language, &list) {
+                        warnings.push(format!("saving the genre names: {e:#}"));
+                    }
+                    names = genres::Names::load(conn, &cfg.language)?;
+                }
+                Ok(_) => {}
+                Err(e) => warnings.push(format!("TMDB genre names: {e:#} (English names are used)")),
+            }
+        }
+        Some(names)
+    } else {
+        None
+    };
+
     // IMDb star ratings for the titles TMDB matched, by their IMDb id.
     let mut imdb_map: HashMap<String, (f64, i64)> = HashMap::new();
     if cfg.imdb_ratings {
@@ -1710,6 +1745,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         tvm: &tvm,
         sdb: &sdb,
         eps: &eps,
+        genres: genre_names.as_ref(),
         imdb: &imdb_map,
         imdb_min_votes: i64::from(cfg.imdb_min_votes),
         added: Added::default(),
@@ -1769,8 +1805,8 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
 
     let a = planner.added;
     println!(
-        "Added {} posters, {} ratings, {} IMDb ratings, {} descriptions, {} categories; dropped {dropped} programmes",
-        a.posters, a.ratings, a.imdb, a.descs, a.cats
+        "Added {} posters, {} ratings, {} IMDb ratings, {} descriptions, {} categories, {} genres; dropped {dropped} programmes",
+        a.posters, a.ratings, a.imdb, a.descs, a.cats, a.genres
     );
     if a.tags_new + a.tags_repeat + a.tags_live > 0 {
         println!("Added tags: {} NEW, {} REPEAT, {} PREMIERE, {} LIVE", a.tags_new, a.tags_repeat, a.tags_premiere, a.tags_live);
@@ -1807,6 +1843,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         tmdb_skipped: skipped_titles.len(),
         categories_by_group: a.cats_by_group,
         groups_from_tvmaze: a.groups_tvmaze,
+        genres_added: a.genres,
         imdb_ratings_added: a.imdb,
         posters_from_tvmaze: a.posters_tvmaze,
         tags_new: a.tags_new,
