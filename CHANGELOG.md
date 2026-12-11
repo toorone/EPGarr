@@ -4,7 +4,7 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
-## Unreleased
+## 0.15.26 — 2026-12-11: provider-style details, genres, cache cleanup
 
 ### Fixed
 - **Tags from episode dates came late.** The guides were only rebuilt with
