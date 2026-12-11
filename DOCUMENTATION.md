@@ -47,6 +47,7 @@ It adds:
 | Posters for sports matches | TheSportsDB |
 | NEW, REPEAT and PREMIERE tags the source does not give | TVmaze (episode air dates) |
 | LIVE for sports matches | TheSportsDB (kick-off times) |
+| Groups nothing else gives | TVmaze (show type and genres) |
 | Star ratings | IMDb |
 | One main category for each programme | the source itself, TMDB, or the title |
 
@@ -136,7 +137,7 @@ In Emby, Plex, Jellyfin or another program that reads XMLTV, add an **XMLTV guid
 Notes:
 
 - Map your tuner's channels to the guide's channels in the media server if it does not do so itself.
-- For the category mapping use the category names as they are: `Movie`, `Series`, `News`, `Sports`, `Kids`, `Music`, `Documentary`.
+- For the category mapping use the category names as they are: `Movie`, `Series`, `News`, `Weather`, `Sports`, `Kids`, `Music`, `Documentary`.
 - The media server fetches the guide on its own schedule; a change shows there after its next refresh.
 - Logos you uploaded are served by EPGarr, at the address the pages were opened with when you saved them. If that address changes, set them again.
 
@@ -390,7 +391,7 @@ The sections are tabs across the top: **Guides** (your guides: see [Guides](#gui
 | Keep looking up titles and sports matches in the background until all are done | on | See [Background lookups](#14-background-lookups) |
 | Look up every programme and use what the services find, even when the source has its own poster or rating | on | Off: only what the source is missing is filled in. The source's own descriptions and categories are always kept. Guides from Schedules Direct always keep their own (as if off). |
 | Add IMDb star ratings | on | e.g. 7.8/10, for titles with at least 50 votes. IMDb data is for personal, non-commercial use. |
-| Use TVmaze | on | For series TMDB has no match or no poster for, and the episode dates for NEW, REPEAT and PREMIERE |
+| Use TVmaze | on | For series TMDB has no match or no poster for, groups nothing else gives, and the episode dates for NEW, REPEAT and PREMIERE |
 | Use TheSportsDB | on | Posters for sports matches, and LIVE at their kick-off |
 
 Titles already looked up are kept per language and rating country; changing either means looking them up again.
@@ -469,7 +470,7 @@ tv-logos is searched in the channel's country (the end of its id, like `BBCOne.u
 
 ### TVmaze
 
-For programmes with an episode number that TMDB has no match, or no poster, for. Poster (it replaces the source's), and a description if there is none. Kept 30 days (not found: 14). One guide at a time, about two requests a second.
+For programmes with an episode number that TMDB has no match, or no poster, for. Poster (it replaces the source's), and a description if there is none. Also for titles nothing gives a group: the show's type and genres give one (see [Categories](#13-categories-groups)). Kept 30 days (not found: 14). One guide at a time, about two requests a second.
 
 **Episode dates.** For series whose programmes have a season and episode number or an episode title, but no NEW or REPEAT from the source, the list of episodes with their titles and the time each first aired (one request per series), for the tags (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**, next to TMDB; when they are in, the guides are rebuilt at once (without waiting for TMDB). Kept 7 days (series get new episodes; not found: 14). The first time this takes about half a second per series; the Log tab shows the progress ("Episode dates: …"). It needs **Keep looking up … in the background** on.
 
@@ -485,12 +486,17 @@ Star ratings come from IMDb's public ratings file, downloaded at most once a day
 
 ## 13. Categories (groups)
 
-Each programme gets one main category, unless it already has it: **Movie, Series, News, Sports, Kids, Music, Documentary**. The source's other categories are kept. The first of these that fits:
+Each programme gets one main category, unless it already has it: **Movie, Series, News, Weather, Sports, Kids, Music, Documentary**. The source's other categories are kept. The first of these that fits:
 
-1. the source's own categories: one of the seven names, else the `[[category_rule]]` entries in `rules.toml`;
+1. the source's own categories: one of the eight names (Weather before News when it has both), else the `[[category_rule]]` entries in `rules.toml`;
 2. the match: genre (kids, documentary, news, music), then movie, series or sports;
 3. a `[[keyword_rule]]` in `rules.toml` that fits the title;
-4. Series, if it has an episode number.
+4. the TVmaze show (with **Use TVmaze** on), when its name is the title or starts it: a news show named like a forecast is Weather; genre Children is Kids; type Documentary, News or Sports, or genre Sports or Music, gives that group; any other show is Series;
+5. Series, if it has an episode number.
+
+Titles that nothing gives a group are looked up on TVmaze (in the build, then in the background lookups), also when the source already has a poster and a rating. News, Weather, Sports and filler such as "Paid Programming" are never looked up. A build's details show how many groups came from TVmaze.
+
+Weather comes from the source's categories ("Weather", "Forecast", "Meteorology") and from title words such as weather, forecast, AccuWeather, WeatherNation and "storm tracker". TVmaze has no weather type, so it only helps for news shows named like a forecast.
 
 A channel's group (the chips in the TV Guide) is the group most of its programmes have.
 
@@ -504,6 +510,20 @@ match = ["big film", "top 40"]
 
 Rules match whole words, ignoring case and punctuation; they are tried from top to bottom, so put your own above the others.
 
+When EPGarr is updated and your `rules.toml` is an unchanged copy of the old built-in rules, it is replaced with the new ones. One you edited is left alone; the log says so at the start. To add Weather to an edited one, put these above the News rules, and take "weather" out of the News rules:
+
+```toml
+[[category_rule]]
+group = "Weather"
+match = ["weather", "forecast", "meteorology"]
+
+[[keyword_rule]]
+group = "Weather"
+match = ["weather", "forecast", "accuweather", "weathernation", "weatherscan", "weather channel", "storm tracker"]
+```
+
+(Put the keyword rule below the News keyword rule, so "News and Weather" stays News.)
+
 ## 14. Background lookups
 
 They look up everything the builds left, without a time limit, and save as they go. TMDB (and TVmaze), TheSportsDB and the episode dates run side by side. They start by themselves, at most a minute after a build left something, and after a restart. When they found something new, the guides are rebuilt.
@@ -512,7 +532,7 @@ They look up everything the builds left, without a time limit, and save as they 
 - Failed lookups are tried again with growing pauses.
 - A TheSportsDB run makes room after an hour, so new titles and posters get into the guides, then goes on.
 - If the site cannot be reached or keeps refusing, it is left alone for half an hour.
-- Without a TMDB key only TheSportsDB is looked up in the background.
+- Without a TMDB key only TheSportsDB and the episode dates are looked up in the background; TVmaze shows are then only looked up during builds.
 - With **Keep looking up …** off in Settings, they run only when you press Start.
 
 ## 15. Users and logging in

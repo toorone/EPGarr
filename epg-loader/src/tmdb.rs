@@ -77,6 +77,8 @@ pub struct LookupKey {
     pub norm: String,
     pub year: Option<i32>,
     pub is_tv: bool,
+    /// Nothing (source, title words) gives it a group: TVmaze may, when TMDB does not.
+    pub group: bool,
 }
 
 pub fn parse_year(date: &str) -> Option<i32> {
@@ -97,7 +99,7 @@ pub fn make_key(title: &str, date: Option<&str>, is_tv: bool) -> Option<LookupKe
         if is_tv { "tv" } else { "any" },
         year.map(|y| y.to_string()).unwrap_or_default()
     );
-    Some(LookupKey { key, query: title.trim().to_string(), norm, year, is_tv })
+    Some(LookupKey { key, query: title.trim().to_string(), norm, year, is_tv, group: false })
 }
 
 /// Shorten an overview for <desc>, cutting at a word boundary.

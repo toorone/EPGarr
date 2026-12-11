@@ -1,4 +1,4 @@
-# Category rules. Groups: Movie, Series, News, Sports, Kids, Music, Documentary.
+# Category rules. Groups: Movie, Series, News, Weather, Sports, Kids, Music, Documentary.
 #
 # Matching ignores case and punctuation and works on whole words, so "news"
 # matches "Evening News" but not "Newsroom". Rules are tried top to bottom and
@@ -13,10 +13,15 @@
 #   2. the source's own categories (an exact group name, then [[category_rule]])
 #   3. TMDB media type and genres
 #   4. [[keyword_rule]] on the programme title
-#   5. programmes with an episode number fall back to Series
+#   5. the TVmaze match: its type and genres
+#   6. programmes with an episode number fall back to Series
 # The group is added as a <category>, unless the programme already has it.
 
 # --- Matched against the source's existing <category> text ---
+
+[[category_rule]]
+group = "Weather"
+match = ["weather", "forecast", "meteorology"]
 
 [[category_rule]]
 group = "Kids"
@@ -28,7 +33,7 @@ match = ["sport", "sports", "football", "soccer", "basketball", "baseball", "hoc
 
 [[category_rule]]
 group = "News"
-match = ["news", "current affairs", "weather", "newsmagazine", "politics"]
+match = ["news", "current affairs", "newsmagazine", "politics"]
 
 [[category_rule]]
 group = "Documentary"
@@ -50,7 +55,11 @@ match = ["series", "sitcom", "soap", "soap opera", "tv show", "episodic"]
 
 [[keyword_rule]]
 group = "News"
-match = ["news", "newsnight", "headlines", "bulletin", "weather", "breakfast news", "world news"]
+match = ["news", "newsnight", "headlines", "bulletin", "breakfast news", "world news"]
+
+[[keyword_rule]]
+group = "Weather"
+match = ["weather", "forecast", "accuweather", "weathernation", "weatherscan", "weather channel", "storm tracker"]
 
 [[keyword_rule]]
 group = "Sports"

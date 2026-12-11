@@ -5,7 +5,7 @@
   var API = 'api/guide';
   // The guide chosen on the page (tv sets window.EPG_GUIDE).
   var GUIDE_QS = window.EPG_GUIDE ? '&guide=' + encodeURIComponent(window.EPG_GUIDE) : '';
-  var GROUPS = ['movie', 'series', 'news', 'sports', 'kids', 'music', 'documentary'];
+  var GROUPS = ['movie', 'series', 'news', 'weather', 'sports', 'kids', 'music', 'documentary'];
   var BATCH = 80;        // channels per programme request
   var OVERSCAN = 6;      // rows rendered above and below the view
   var PREFETCH = 30;     // rows fetched ahead of the view

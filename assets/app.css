@@ -618,6 +618,7 @@ main.wide { max-width: none; }
 .g-movie { --gc: #b07cff; }
 .g-series { --gc: #5fb6ff; }
 .g-news { --gc: #f06363; }
+.g-weather { --gc: #ff9f43; }
 .g-sports { --gc: #3ecf7f; }
 .g-kids { --gc: #f2c94c; }
 .g-music { --gc: #ff7ac6; }

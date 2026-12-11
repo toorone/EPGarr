@@ -273,6 +273,8 @@ struct Status {
     tmdb_skipped: usize,
     /// Categories added, per group (Movie, Series, News, Sports, Kids, Music, Documentary).
     categories_by_group: BTreeMap<String, usize>,
+    /// Groups that came from TVmaze's type and genres (included in categories_added).
+    groups_from_tvmaze: usize,
     /// IMDb star ratings added.
     imdb_ratings_added: usize,
     /// Posters that came from TVmaze (included in posters_added).
@@ -347,7 +349,7 @@ async fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let output_dir = cli.output_dir.clone();
-    let conn = match open_data_dir(&data_dir) {
+    let conn = match open_data_dir(&data_dir, false) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -451,7 +453,7 @@ async fn main() -> ExitCode {
                 rt.block_on(async move {
                     // Give a task resumed by the pages (see web::serve) the first go.
                     tokio::time::sleep(Duration::from_secs(10)).await;
-                    match open_data_dir(&d) {
+                    match open_data_dir(&d, true) {
                         Ok(conn) => {
                             web::SCHEDULER_RUNNING.store(true, std::sync::atomic::Ordering::Relaxed);
                             let _ = watch(&conn, &d, Some(o.as_path()), opts).await;
@@ -494,14 +496,24 @@ fn is_due(conn: &Connection, guide_id: i64, cfg: &Config) -> bool {
 }
 
 /// Open (and migrate) epg.db and make sure an
-/// editable rules.toml exists.
-fn open_data_dir(data_dir: &Path) -> Result<Connection> {
+/// editable rules.toml exists (`tell`: say so when an edited one lacks new rules;
+/// once, from the scheduler, not from every build and lookup).
+fn open_data_dir(data_dir: &Path, tell: bool) -> Result<Connection> {
     let conn = db::open(data_dir)?;
     db::sync_slugs(&conn)?;
     let rules = data_dir.join("rules.toml");
     if !rules.exists() {
         if let Err(e) = std::fs::write(&rules, groups::DEFAULT_RULES) {
             eprintln!("warning: could not write {}: {e}", rules.display());
+        }
+    } else {
+        match groups::upgrade_rules(&rules) {
+            Ok(groups::RulesUpgrade::Replaced) => println!("rules.toml: updated to the new built-in rules (with Weather)"),
+            Ok(groups::RulesUpgrade::Edited) if tell => {
+                println!("rules.toml: edited by hand, so it was left as it is; add the Weather rules yourself (see the documentation)")
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("warning: {e:#}"),
         }
     }
     Ok(conn)
@@ -943,19 +955,20 @@ fn tmdb_key_for(p: &xmltv::ProgInfo, overrides: &ChannelsFile, rules: &Rules, ma
     }
     let og = override_group(overrides, &p.channel);
     // News and sports are rarely on TMDB and mostly produce false matches.
+    // (Without the Series fall-back for episodes: no group here means TVmaze may give one.)
     let pre = groups::choose_group(
-        &GroupInput { override_group: og, categories: &p.categories, tmdb: None, title, is_tv: p.is_tv },
+        &GroupInput { override_group: og, categories: &p.categories, tmdb: None, tvmaze: None, title, is_tv: false },
         rules,
     );
     // Filler such as "Paid Programming" is never on TMDB either.
-    if matches!(pre.as_deref(), Some("News") | Some("Sports")) || is_filler(title) {
+    if matches!(pre.as_deref(), Some("News") | Some("Weather") | Some("Sports")) || is_filler(title) {
         return None;
     }
-    // A programme that already has a poster and a rating needs nothing from TMDB, unless the services win.
-    if !replace && p.has_icon && p.has_rating {
+    // A programme that already has a poster, a rating and a group needs nothing from TMDB, unless the services win.
+    if !replace && p.has_icon && p.has_rating && pre.is_some() {
         return None;
     }
-    tmdb::make_key(title, p.date.as_deref(), p.is_tv)
+    tmdb::make_key(title, p.date.as_deref(), p.is_tv).map(|k| LookupKey { group: pre.is_none(), ..k })
 }
 
 /// What a programme needs, decided from the programme alone. Both readings of the
@@ -999,6 +1012,7 @@ impl Chooser<'_> {
                         override_group: override_group(self.overrides, &p.channel),
                         categories: &p.categories,
                         tmdb: None,
+                        tvmaze: None,
                         title: t,
                         is_tv: p.is_tv,
                     },
@@ -1021,6 +1035,7 @@ struct Added {
     descs: usize,
     cats: usize,
     cats_by_group: BTreeMap<String, usize>,
+    groups_tvmaze: usize,
     imdb: usize,
     posters_tvmaze: usize,
     posters_sportsdb: usize,
@@ -1149,16 +1164,26 @@ impl Planner<'_> {
         a.source_ratings += (p.has_rating && !plan.replace_rating) as usize;
         a.source_descs += (p.has_desc && !plan.replace_desc) as usize;
         a.source_stars += (p.has_star && !plan.replace_star) as usize;
-        let group = groups::choose_group(
-            &GroupInput {
-                override_group: override_group(self.choose.overrides, &p.channel),
-                categories: &p.categories,
-                tmdb: info,
-                title: p.title.as_deref().unwrap_or(""),
-                is_tv: p.is_tv,
-            },
-            self.choose.rules,
-        );
+        let mut input = GroupInput {
+            override_group: override_group(self.choose.overrides, &p.channel),
+            categories: &p.categories,
+            tmdb: info,
+            tvmaze: None,
+            title: p.title.as_deref().unwrap_or(""),
+            is_tv: p.is_tv,
+        };
+        let mut group = groups::choose_group(&input, self.choose.rules);
+        // TVmaze's type and genres, for programmes nothing else gave a group (episodes would be Series).
+        if group.is_none() || (p.is_tv && group.as_deref() == Some("Series")) {
+            if let Some(show) = key.and_then(|k| self.tvm.group_show(k)) {
+                input.tvmaze = Some(show);
+                let g = groups::choose_group(&input, self.choose.rules);
+                if g != group {
+                    a.groups_tvmaze += 1;
+                    group = g;
+                }
+            }
+        }
         if let Some(g) = &group {
             if groups::needs_category(g, &p.categories) {
                 plan.category = Some(g.clone());
@@ -1350,7 +1375,14 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         }
         if let Some(k) = n.key {
             match first_start.get_mut(&k.key) {
-                Some(e) => *e = (*e).min(at),
+                Some(e) => {
+                    *e = (*e).min(at);
+                    if k.group {
+                        if let Some(w) = wanted.get_mut(&k.key) {
+                            w.group = true;
+                        }
+                    }
+                }
                 None => {
                     first_start.insert(k.key.clone(), at);
                     wanted.insert(k.key.clone(), k);
@@ -1733,6 +1765,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         tmdb_not_found,
         tmdb_skipped: skipped_titles.len(),
         categories_by_group: a.cats_by_group,
+        groups_from_tvmaze: a.groups_tvmaze,
         imdb_ratings_added: a.imdb,
         posters_from_tvmaze: a.posters_tvmaze,
         tags_new: a.tags_new,

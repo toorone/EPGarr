@@ -21,8 +21,26 @@ update.
 ### When you update
 - The episode dates are fetched once more, now with the episode titles
   (in the background, about half a second per series).
+- The TVmaze shows already found are looked up once more, for their type.
+- `rules.toml` in the data folder is replaced with the new built-in rules
+  (with Weather) if you never edited it. An edited one is left alone: add
+  the Weather rules from the documentation yourself, and take "weather"
+  out of the News rules.
 
 ### Added
+- **Groups from TVmaze.** A programme that gets no group from the source's
+  categories, TMDB or the title words now takes one from its TVmaze show:
+  type News → News, Sports → Sports, Documentary → Documentary, genre
+  Children → Kids, Music → Music, any other show → Series. Only when the
+  show's name is the title (or starts it, like "Dateline" for "Dateline
+  NBC"). Titles without a group are now looked up on TVmaze too, also when
+  the source already gives them a poster and a rating.
+- **Weather group**, with its own colour and filter chip in the TV Guide and
+  its own line in a build's details. From the source's "Weather" or
+  "Forecast" categories, title words (weather, forecast, AccuWeather,
+  WeatherNation, …) and TVmaze news shows named like a forecast. Weather
+  programmes are not looked up on TMDB, as news isn't.
+- A build's details: **Groups from TVmaze**.
 - **NEW / REPEAT / PREMIERE by episode title.** A programme without a season
   and episode number but with an episode title (`<sub-title>`) is matched to
   the episode of that name in TVmaze's list for the series, then tagged as

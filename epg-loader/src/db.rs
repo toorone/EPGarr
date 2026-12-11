@@ -239,6 +239,13 @@ const MIGRATIONS: &[&str] = &[
     -- Episode dates are kept with the episode titles now: fetch them again.
     UPDATE episode_dates SET fetched_at = 0;
     "#,
+    // 11: groups from TVmaze (its show type and name), and the titles that need one.
+    r#"
+    ALTER TABLE tvmaze_cache ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+    ALTER TABLE tvmaze_cache ADD COLUMN name TEXT NOT NULL DEFAULT '';
+    UPDATE tvmaze_cache SET fetched_at = 0 WHERE found = 1;
+    ALTER TABLE tmdb_wanted ADD COLUMN needs_group INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 pub fn open(data_dir: &Path) -> Result<Connection> {
@@ -689,12 +696,12 @@ pub fn set_wanted(
     tx.execute("DELETE FROM tmdb_wanted WHERE guide_id = ?1", params![guide_id])?;
     {
         let mut st = tx.prepare(
-            "INSERT OR REPLACE INTO tmdb_wanted (guide_id, cache_key, query, norm, year, is_tv, first_start)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT OR REPLACE INTO tmdb_wanted (guide_id, cache_key, query, norm, year, is_tv, first_start, needs_group)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )?;
         for k in wanted.values() {
             let s = first_start.get(&k.key).copied().unwrap_or(i64::MAX);
-            st.execute(params![guide_id, k.key, k.query, k.norm, k.year, k.is_tv, s])?;
+            st.execute(params![guide_id, k.key, k.query, k.norm, k.year, k.is_tv, s, k.group])?;
         }
     }
     tx.commit()?;
@@ -708,7 +715,7 @@ pub fn wanted_for(
 ) -> Result<(HashMap<String, crate::tmdb::LookupKey>, HashMap<String, i64>)> {
     let mut wanted = HashMap::new();
     let mut first = HashMap::new();
-    let mut st = conn.prepare("SELECT cache_key, query, norm, year, is_tv, first_start FROM tmdb_wanted WHERE guide_id = ?1")?;
+    let mut st = conn.prepare("SELECT cache_key, query, norm, year, is_tv, first_start, needs_group FROM tmdb_wanted WHERE guide_id = ?1")?;
     for id in guide_ids {
         let rows = st.query_map(params![id], |r| {
             Ok((
@@ -718,6 +725,7 @@ pub fn wanted_for(
                     norm: r.get(2)?,
                     year: r.get(3)?,
                     is_tv: r.get::<_, i64>(4)? != 0,
+                    group: r.get::<_, i64>(6)? != 0,
                 },
                 r.get::<_, i64>(5)?,
             ))
@@ -725,7 +733,8 @@ pub fn wanted_for(
         for row in rows {
             let (k, s) = row?;
             first.entry(k.key.clone()).and_modify(|e: &mut i64| *e = (*e).min(s)).or_insert(s);
-            wanted.entry(k.key.clone()).or_insert(k);
+            // One guide's programme may need a group where another's has one.
+            wanted.entry(k.key.clone()).and_modify(|e: &mut crate::tmdb::LookupKey| e.group |= k.group).or_insert(k);
         }
     }
     Ok((wanted, first))
