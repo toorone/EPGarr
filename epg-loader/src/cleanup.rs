@@ -81,7 +81,7 @@ pub fn run_if_due(conn: &Connection, data_dir: &Path, imdb_on: bool) -> Result<O
 pub fn run(conn: &Connection, data_dir: &Path, imdb_on: bool, now: i64) -> Result<Removed> {
     let cut = now - KEEP_DAYS * 86_400;
     let mut r = Removed::default();
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::db::write_tx(conn)?;
     // What the guides want now (their last builds' lists).
     tx.execute("UPDATE tmdb_cache SET wanted_at = ?1 WHERE cache_key IN (SELECT cache_key FROM tmdb_wanted)", [now])?;
     tx.execute(

@@ -452,11 +452,17 @@ async fn lookup_all(conn: &Connection, cfg: &Config, opts: Opts, st: &mut Enrich
                         st.recent.truncate(RECENT_MAX);
                         cache.insert(k, info);
                         if cache.pending_len() >= TMDB_SAVE_BATCH {
-                            if let Err(e) = cache.save(conn) {
-                                if save_error.is_none() {
-                                    eprintln!("error: saving the TMDB cache: {e:#}");
+                            // On failure the results stay and are saved with the next batch.
+                            match cache.save(conn) {
+                                Err(e) if save_error.is_none() => {
+                                    eprintln!("warning: saving the TMDB cache (kept, tried again with the next ones): {e:#}");
                                     save_error = Some(format!("{e:#}"));
                                 }
+                                Ok(()) if save_error.is_some() => {
+                                    println!("TMDB cache: saved now, nothing was lost");
+                                    save_error = None;
+                                }
+                                _ => {}
                             }
                         }
                     }
@@ -478,9 +484,20 @@ async fn lookup_all(conn: &Connection, cfg: &Config, opts: Opts, st: &mut Enrich
             .await;
         st.requests = requests_before + api.request_count();
         requests_before = st.requests;
-        if let Err(e) = cache.save(conn) {
-            eprintln!("error: saving the TMDB cache: {e:#}");
-            save_error.get_or_insert(format!("{e:#}"));
+        // The last ones: a few tries, a busy database (a large guide being written) frees up.
+        let mut tries = 0;
+        while let Err(e) = cache.save(conn) {
+            tries += 1;
+            if tries >= 3 {
+                eprintln!("error: saving the TMDB cache: {e:#}");
+                save_error.get_or_insert(format!("{e:#}"));
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(10)).await;
+        }
+        if tries > 0 && tries < 3 {
+            println!("TMDB cache: saved now, nothing was lost");
+            save_error = None;
         }
         st.progress(started);
         write_status(dir, st);

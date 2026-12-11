@@ -4,6 +4,19 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## Unreleased
+
+### Fixed
+- **"error: saving the TMDB cache: database is locked"** when the background
+  lookups saved while guides were being built (right after an update or a
+  restart, for instance). A save that had read anything first failed at once
+  when a build wrote in between, without waiting. Every save now takes the
+  database's write lock at its start and waits for a build (up to a minute,
+  was 15 seconds, for large guides). Results were not lost before either: the
+  ones not saved stay and are saved with the next ones; the log now says so
+  ("TMDB cache: saved now, nothing was lost"), and the last save of a run is
+  tried three times.
+
 ## 0.15.26 — 2026-12-11: provider-style details, genres, cache cleanup
 
 ### Fixed

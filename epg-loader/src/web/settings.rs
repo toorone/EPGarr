@@ -379,7 +379,7 @@ fn backup_restore(app: &App, gz: &[u8]) -> String {
     }
     let r = (|| -> anyhow::Result<()> {
         let mut conn = app.db()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for t in BACKUP_TABLES {
             let Some(rows) = d["tables"][t].as_array() else { continue };
             if !has_table(&tx, t) {
@@ -880,7 +880,7 @@ fn save_settings(app: &Shared, ctx: &Ctx, f: &Posted) -> Response {
     kv.push(("settings_saved_at", timeutil::now_unix().to_string()));
     let r = (|| -> anyhow::Result<()> {
         let mut conn = app.db()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for (k, v) in &kv {
             tx.execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [k, v.as_str()])?;
         }

@@ -77,7 +77,7 @@ async fn download(client: &reqwest::Client, url: &str, since: Option<&str>) -> R
 /// Parse "tconst<TAB>averageRating<TAB>numVotes" lines (gzipped) into the table, in one transaction.
 fn store(conn: &Connection, gz: &[u8]) -> Result<usize> {
     let reader = BufReader::new(MultiGzDecoder::new(gz));
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::db::write_tx(conn)?;
     tx.execute("DELETE FROM imdb_ratings", [])?;
     let mut n = 0usize;
     {

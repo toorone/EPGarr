@@ -171,7 +171,7 @@ impl Cache {
         if self.pending.is_empty() {
             return Ok(());
         }
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::db::write_tx(conn)?;
         {
             let mut st = tx.prepare(
                 "INSERT OR REPLACE INTO sportsdb_cache (query, found, poster, fetched_at, starts, wanted_at) VALUES (?1, ?2, ?3, ?4, ?5, CAST(strftime('%s', 'now') AS INTEGER))",

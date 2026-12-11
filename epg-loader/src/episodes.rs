@@ -519,7 +519,7 @@ pub fn due(conn: &Connection, dir: &Path) -> bool {
 }
 
 pub fn save(conn: &Connection, rows: &[(String, Dates)]) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::db::write_tx(conn)?;
     {
         let mut st = tx.prepare("INSERT OR REPLACE INTO episode_dates (norm, found, dates, fetched_at, wanted_at) VALUES (?1, ?2, ?3, ?4, CAST(strftime('%s', 'now') AS INTEGER))")?;
         for (n, d) in rows {
@@ -532,7 +532,7 @@ pub fn save(conn: &Connection, rows: &[(String, Dates)]) -> Result<()> {
 
 /// The builds' list of series they want dates for.
 pub fn set_wanted(conn: &Connection, guide_id: i64, wanted: &HashMap<String, (String, i64)>) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::db::write_tx(conn)?;
     tx.execute("DELETE FROM episodes_wanted WHERE guide_id = ?1", params![guide_id])?;
     {
         let mut st = tx.prepare("INSERT INTO episodes_wanted (guide_id, norm, query, first_start) VALUES (?1, ?2, ?3, ?4)")?;

@@ -283,6 +283,14 @@ const MIGRATIONS: &[&str] = &[
     "#,
 ];
 
+/// A transaction that writes: it takes the write lock at the start (BEGIN IMMEDIATE), waiting
+/// for other writers up to the busy timeout. A deferred one that reads first (even its own
+/// schema, after another process changed it) fails at once with "database is locked" when another
+/// connection wrote in between, without waiting.
+pub fn write_tx(conn: &Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+    rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+}
+
 pub fn open(data_dir: &Path) -> Result<Connection> {
     std::fs::create_dir_all(data_dir).with_context(|| format!("creating {}", data_dir.display()))?;
     let path = data_dir.join(DB_FILE);
@@ -299,7 +307,8 @@ pub fn open_memory() -> Connection {
 }
 
 fn prepare(conn: &Connection) -> Result<()> {
-    conn.busy_timeout(Duration::from_secs(15))?;
+    // Builds of large guides write their programmes in one go: wait for them.
+    conn.busy_timeout(Duration::from_secs(60))?;
     let _mode: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
     conn.execute_batch("PRAGMA synchronous=NORMAL;")?;
     migrate(conn)
@@ -317,7 +326,7 @@ fn migrate(conn: &Connection) -> Result<()> {
         if version <= current {
             continue;
         }
-        let tx = conn.unchecked_transaction()?;
+        let tx = write_tx(conn)?;
         tx.execute_batch(sql).with_context(|| format!("schema migration {version}"))?;
         tx.execute("INSERT INTO schema_version (version) VALUES (?1)", params![version])?;
         tx.commit()?;
@@ -379,7 +388,7 @@ pub fn channel_overrides(conn: &Connection) -> Result<ChannelsFile> {
 }
 
 pub fn set_missing_logos(conn: &Connection, guide_id: i64, missing: &[(String, String)]) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = write_tx(conn)?;
     tx.execute("DELETE FROM missing_logos WHERE guide_id = ?1", params![guide_id])?;
     {
         let mut stmt =
@@ -394,7 +403,7 @@ pub fn set_missing_logos(conn: &Connection, guide_id: i64, missing: &[(String, S
 
 /// Which source gave each channel its logo (feed, override, tv-logos, iptv-org).
 pub fn set_logo_sources(conn: &Connection, guide_id: i64, rows: &[(String, &str)]) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = write_tx(conn)?;
     tx.execute("DELETE FROM channel_logo_sources WHERE guide_id = ?1", params![guide_id])?;
     {
         let mut stmt = tx.prepare(
@@ -431,7 +440,7 @@ pub fn tv_logo_list(conn: &Connection) -> Result<(Vec<String>, i64, bool)> {
 }
 
 pub fn set_tv_logo_list(conn: &Connection, paths: &[String], fetched_at: i64, partial: bool) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = write_tx(conn)?;
     tx.execute("DELETE FROM tv_logos", [])?;
     {
         let mut stmt = tx.prepare("INSERT OR IGNORE INTO tv_logos (path) VALUES (?1)")?;
@@ -619,7 +628,7 @@ fn genre_list(count: HashMap<String, i64>) -> String {
 pub fn replace_guide(conn: &Connection, guide_id: i64, channels: &[GuideChannel], spool: &Spool) -> Result<usize> {
     conn.execute("ATTACH DATABASE ?1 AS spool", [spool.path.to_string_lossy()])?;
     let r = (|| -> Result<usize> {
-        let tx = conn.unchecked_transaction()?;
+        let tx = write_tx(conn)?;
         tx.execute("DELETE FROM guide_programmes WHERE guide_id = ?1", params![guide_id])?;
         tx.execute("DELETE FROM guide_channels WHERE guide_id = ?1", params![guide_id])?;
         {
@@ -764,7 +773,7 @@ pub fn set_wanted(
     wanted: &HashMap<String, crate::tmdb::LookupKey>,
     first_start: &HashMap<String, i64>,
 ) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = write_tx(conn)?;
     tx.execute("DELETE FROM tmdb_wanted WHERE guide_id = ?1", params![guide_id])?;
     {
         let mut st = tx.prepare(
@@ -836,7 +845,7 @@ pub fn reapply_by_hand(conn: &Connection, guide_id: i64, since: i64) -> Result<u
 
 /// Save the matches this guide wants a poster for (replacing its previous list).
 pub fn set_sports_wanted(conn: &Connection, guide_id: i64, wanted: &HashMap<String, i64>) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = write_tx(conn)?;
     tx.execute("DELETE FROM sports_wanted WHERE guide_id = ?1", params![guide_id])?;
     {
         let mut st = tx.prepare("INSERT INTO sports_wanted (guide_id, query, first_start) VALUES (?1, ?2, ?3)")?;
@@ -1191,5 +1200,33 @@ mod tests {
         assert_eq!(slugs, vec!["news", "news-2", "sport"]);
         assert!(slug_in_use(&conn, "sport", 1).unwrap());
         assert!(!slug_in_use(&conn, "sport", 3).unwrap());
+    }
+
+    #[test]
+    fn a_write_transaction_never_fails_at_once_on_another_writer() {
+        let dir = std::env::temp_dir().join(format!("epgarr-locks-{}", std::process::id()));
+        let a = open(&dir).unwrap();
+        let b = open(&dir).unwrap();
+        b.busy_timeout(Duration::from_millis(50)).unwrap();
+        // The old way: a deferred transaction that reads first, then another connection writes:
+        // its own write fails at once ("database is locked"), the busy timeout is no help.
+        {
+            let tx = a.unchecked_transaction().unwrap();
+            let _: i64 = tx.query_row("SELECT COUNT(*) FROM meta", [], |r| r.get(0)).unwrap();
+            b.execute("INSERT INTO meta (key, value) VALUES ('x', '1')", []).unwrap();
+            let e = tx.execute("INSERT INTO meta (key, value) VALUES ('y', '1')", []).unwrap_err();
+            assert!(e.to_string().contains("locked"), "{e}");
+        }
+        // write_tx holds the write lock from the start: the other one waits (here: gives up), ours goes through.
+        {
+            let tx = write_tx(&a).unwrap();
+            let _: i64 = tx.query_row("SELECT COUNT(*) FROM meta", [], |r| r.get(0)).unwrap();
+            assert!(b.execute("INSERT INTO meta (key, value) VALUES ('z', '1')", []).is_err());
+            tx.execute("INSERT INTO meta (key, value) VALUES ('y', '1')", []).unwrap();
+            tx.commit().unwrap();
+        }
+        assert!(meta_get(&b, "y").unwrap().is_some());
+        drop((a, b));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -133,7 +133,7 @@ impl Names {
 
 /// Keep TMDB's genre names for a language.
 pub fn save(conn: &Connection, language: &str, names: &[(u64, String)]) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::db::write_tx(conn)?;
     {
         let now = timeutil::now_unix();
         let mut st = tx.prepare("INSERT OR REPLACE INTO tmdb_genres (language, id, name, fetched_at) VALUES (?1, ?2, ?3, ?4)")?;

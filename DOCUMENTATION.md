@@ -734,6 +734,7 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 | A wrong poster or a missing one | TV Guide › the programme › **Identify**. |
 | A wrong logo | TV Guide › click the channel's logo. |
 | TheSportsDB is slow or says "request limit reached" | Normal with the free key; it goes on by itself. |
+| "database is locked" in the log | Another part of EPGarr was writing to `epg.db` for over a minute (a very large guide being saved). Nothing is lost: what could not be saved is saved with the next results. If it keeps coming, check that only one EPGarr uses the data folder. |
 | The media server shows old data | It refreshes on its own schedule; refresh its guide there. After renaming a guide, change the address. |
 | Addresses show the wrong name or `http` | The proxy does not pass `Host` and `X-Forwarded-Proto`. |
 | Live is orange | No WebSocket through the proxy; see [Behind a reverse proxy](#18-behind-a-reverse-proxy). |

@@ -325,7 +325,7 @@ impl TmdbCache {
         if self.pending.is_empty() {
             return Ok(());
         }
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::db::write_tx(conn)?;
         {
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO tmdb_cache (cache_key, norm_title, year, is_tv, found, media_type, tmdb_id,
