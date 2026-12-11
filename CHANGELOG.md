@@ -4,7 +4,7 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
-## Unreleased
+## 0.15.27 — 2026-12-11: tags for every guide, no more "database is locked"
 
 ### Added
 - **NEW / REPEAT from TVmaze's daily schedule**, for guides with no episode
