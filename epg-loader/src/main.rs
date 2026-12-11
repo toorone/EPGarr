@@ -26,6 +26,7 @@ mod checks;
 mod config;
 mod db;
 mod enrich;
+mod episodes;
 mod groups;
 mod imdb;
 mod lineup;
@@ -276,6 +277,11 @@ struct Status {
     imdb_ratings_added: usize,
     /// Posters that came from TVmaze (included in posters_added).
     posters_from_tvmaze: usize,
+    /// Tags added from the lookups: NEW, REPEAT and PREMIERE from episode dates, LIVE for matches.
+    tags_new: usize,
+    tags_repeat: usize,
+    tags_premiere: usize,
+    tags_live: usize,
     tvmaze_lookups: usize,
     /// Series left for the background lookups because the TVmaze time budget ran out.
     tvmaze_deferred: usize,
@@ -970,7 +976,8 @@ struct Needs {
     drop: bool,
     start: Option<i64>,
     key: Option<LookupKey>,
-    /// TheSportsDB event query for a sports match without a poster ("Arsenal_vs_Chelsea").
+    /// TheSportsDB event query for a sports match ("Arsenal_vs_Chelsea"): for its poster,
+    /// or to tell whether it is live.
     sports: Option<String>,
 }
 
@@ -984,7 +991,8 @@ impl Chooser<'_> {
             }
         }
         n.key = tmdb_key_for(p, self.overrides, self.rules, self.manual_titles, self.replace);
-        if self.sportsdb && n.key.is_none() && (self.replace || !p.has_icon) {
+        let says_live = p.tags & (xmltv::TAG_LIVE | xmltv::TAG_REPEAT) != 0;
+        if self.sportsdb && n.key.is_none() && (self.replace || !p.has_icon || !says_live) {
             if let (Some(t), Some(q)) = (p.title.as_deref(), p.title.as_deref().and_then(sportsdb::event_query)) {
                 let g = groups::choose_group(
                     &GroupInput {
@@ -1016,6 +1024,10 @@ struct Added {
     imdb: usize,
     posters_tvmaze: usize,
     posters_sportsdb: usize,
+    tags_new: usize,
+    tags_repeat: usize,
+    tags_premiere: usize,
+    tags_live: usize,
     descs_tvmaze: usize,
     /// From matches made by hand.
     hand_posters: usize,
@@ -1034,6 +1046,7 @@ struct Planner<'a> {
     cache: &'a TmdbCache,
     tvm: &'a tvmaze::Cache,
     sdb: &'a sportsdb::Cache,
+    eps: &'a episodes::Cache,
     imdb: &'a HashMap<String, (f64, i64)>,
     imdb_min_votes: i64,
     added: Added,
@@ -1113,6 +1126,20 @@ impl Planner<'_> {
                 a.posters_sportsdb += 1;
             }
         }
+        // Tags the source does not give: NEW, REPEAT and PREMIERE from the episode's first
+        // airing, LIVE for a match at its kick-off.
+        plan.tags = self.eps.tags(p, needs.start);
+        if p.tags & (xmltv::TAG_LIVE | xmltv::TAG_REPEAT) == 0 {
+            if let (Some(q), Some(start)) = (needs.sports.as_deref(), needs.start) {
+                if self.sdb.live(q, start, timeutil::parse_xmltv_time(&p.stop)) {
+                    plan.tags |= xmltv::TAG_LIVE;
+                }
+            }
+        }
+        a.tags_new += (plan.tags & xmltv::TAG_NEW != 0) as usize;
+        a.tags_repeat += (plan.tags & xmltv::TAG_REPEAT != 0) as usize;
+        a.tags_premiere += (plan.tags & xmltv::TAG_PREMIERE != 0) as usize;
+        a.tags_live += (plan.tags & xmltv::TAG_LIVE != 0) as usize;
         // What replaces the source's own: everything planned where the source had it.
         plan.replace_icon = p.has_icon && plan.icon.is_some();
         plan.replace_rating = p.has_rating && plan.rating.is_some();
@@ -1175,7 +1202,7 @@ fn plan_all(
                 extra_category: plan.category.as_deref(),
                 group: group.as_deref(),
                 star: plan.star.as_ref().map(|(_, v)| v.as_str()),
-                tags: xmltv::tag_list(p.tags).as_deref(),
+                tags: xmltv::tag_list(p.tags | plan.tags).as_deref(),
                 aired,
                 credits: credits.as_deref(),
             })?;
@@ -1291,6 +1318,8 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     let (mut programmes, mut dropped) = (0usize, 0usize);
     let mut wanted: HashMap<String, LookupKey> = HashMap::new();
     let mut sports_first: HashMap<String, i64> = HashMap::new();
+    // Series to fetch episode air dates for (NEW, REPEAT, PREMIERE): norm -> (title, earliest start).
+    let mut eps_wanted: HashMap<String, (String, i64)> = HashMap::new();
     // Earliest start per lookup key, so the soonest-airing titles go first.
     let mut first_start: HashMap<String, i64> = HashMap::new();
     let mut skipped_titles: HashSet<String> = HashSet::new();
@@ -1313,6 +1342,9 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
             continue;
         }
         let at = n.start.unwrap_or(i64::MAX);
+        if let Some((norm, title, _, _)) = episodes::wants(&p) {
+            eps_wanted.entry(norm).and_modify(|e| e.1 = e.1.min(at)).or_insert((title, at));
+        }
         if let Some(q) = n.sports {
             sports_first.entry(q).and_modify(|e| *e = (*e).min(at)).or_insert(at);
         }
@@ -1430,6 +1462,21 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         if let Err(e) = db::set_wanted(conn, target.id, &wanted, &first_start) {
             warnings.push(format!("saving the titles for the background lookups: {e:#}"));
         }
+        // Episode dates come from TVmaze: none are wanted while TVmaze is off.
+        if !cfg.tvmaze {
+            eps_wanted.clear();
+        }
+        if let Err(e) = episodes::set_wanted(conn, target.id, &eps_wanted) {
+            warnings.push(format!("saving the series for the episode dates: {e:#}"));
+        }
+    }
+    let eps = episodes::Cache::load_for(conn, eps_wanted.keys())?;
+    let eps_pending = {
+        let now_i = timeutil::now_unix();
+        episodes::todo(conn, now_i).map(|v| v.iter().filter(|(n, _)| eps_wanted.contains_key(n)).count()).unwrap_or(0)
+    };
+    if eps_pending > 0 {
+        println!("Episode dates: {eps_pending} series left for the background lookups");
     }
 
     // 4. TMDB lookups (cached in epg.db)
@@ -1589,6 +1636,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         cache: &cache,
         tvm: &tvm,
         sdb: &sdb,
+        eps: &eps,
         imdb: &imdb_map,
         imdb_min_votes: i64::from(cfg.imdb_min_votes),
         added: Added::default(),
@@ -1651,6 +1699,9 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         "Added {} posters, {} ratings, {} IMDb ratings, {} descriptions, {} categories; dropped {dropped} programmes",
         a.posters, a.ratings, a.imdb, a.descs, a.cats
     );
+    if a.tags_new + a.tags_repeat + a.tags_live > 0 {
+        println!("Added tags: {} NEW, {} REPEAT, {} PREMIERE, {} LIVE", a.tags_new, a.tags_repeat, a.tags_premiere, a.tags_live);
+    }
     let status = Status {
         guide: target.slug.clone(),
         ok: true,
@@ -1684,6 +1735,10 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         categories_by_group: a.cats_by_group,
         imdb_ratings_added: a.imdb,
         posters_from_tvmaze: a.posters_tvmaze,
+        tags_new: a.tags_new,
+        tags_repeat: a.tags_repeat,
+        tags_premiere: a.tags_premiere,
+        tags_live: a.tags_live,
         tvmaze_lookups,
         tvmaze_deferred,
         posters_from_sportsdb: a.posters_sportsdb,

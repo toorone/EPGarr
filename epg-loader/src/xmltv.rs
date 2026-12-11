@@ -110,11 +110,14 @@ pub struct ProgPlan {
     pub rating: Option<(String, String)>,
     /// (system, value) for a <star-rating>, e.g. ("IMDb", "7.8/10").
     pub star: Option<(String, String)>,
+    /// Tags from the lookups (`TAG_LIVE`, `TAG_NEW`, `TAG_REPEAT`, `TAG_PREMIERE`), added as
+    /// <live/>, <new/>, <previously-shown/> and <premiere/>.
+    pub tags: u8,
 }
 
 impl ProgPlan {
     fn has_additions(&self) -> bool {
-        self.desc.is_some() || self.category.is_some() || self.icon.is_some() || self.rating.is_some() || self.star.is_some()
+        self.desc.is_some() || self.category.is_some() || self.icon.is_some() || self.rating.is_some() || self.star.is_some() || self.tags != 0
     }
 }
 
@@ -457,6 +460,11 @@ fn write_prog_additions<T: Write>(w: &mut Writer<T>, p: &ProgPlan) -> Result<()>
         write_text_el(w, "value", value)?;
         w.write_event(Event::End(BytesEnd::new("star-rating")))?;
     }
+    for (bit, name) in [(TAG_LIVE, "live"), (TAG_REPEAT, "previously-shown"), (TAG_PREMIERE, "premiere"), (TAG_NEW, "new")] {
+        if p.tags & bit != 0 {
+            w.write_event(Event::Empty(BytesStart::new(name)))?;
+        }
+    }
     Ok(())
 }
 
@@ -694,6 +702,7 @@ mod tests {
                 icon: Some("https://image.tmdb.org/t/p/w500/p.jpg".into()),
                 rating: Some(("VCHIP".into(), "TV-PG".into())),
                 desc: Some("Fish & chips <3".into()),
+                tags: TAG_NEW | TAG_PREMIERE,
                 ..Default::default()
             },
             ProgPlan::default(),
@@ -718,6 +727,7 @@ mod tests {
         assert_eq!(s.programmes[0].categories, vec!["Film".to_string(), "Movie".to_string()]);
         let p1 = &s.programmes[1];
         assert!(p1.has_icon && p1.has_rating && p1.has_desc);
+        assert_eq!(tag_list(p1.tags).as_deref(), Some("New,Premiere"), "tags from the lookups are written");
         assert!(text.contains("<rating system=\"VCHIP\"><value>TV-PG</value></rating>"));
     }
 

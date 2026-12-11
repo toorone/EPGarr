@@ -408,7 +408,7 @@ pub async fn page_post(State(app): State<Shared>, headers: HeaderMap, req: axum:
                 if guides.len() <= 1 {
                     app.flash(&ctx, "error", "This is the only guide, so it cannot be deleted. Turn it off instead.");
                 } else {
-                    for t in ["guide_programmes", "guide_channels", "runs", "tmdb_wanted", "sports_wanted", "missing_logos", "channel_logo_sources"] {
+                    for t in ["guide_programmes", "guide_channels", "runs", "tmdb_wanted", "sports_wanted", "episodes_wanted", "missing_logos", "channel_logo_sources"] {
                         let _ = conn.execute(&format!("DELETE FROM {t} WHERE guide_id = ?1"), params![g.id]);
                     }
                     let _ = conn.execute("DELETE FROM guides WHERE id = ?1", params![g.id]);

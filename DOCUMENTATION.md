@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.24**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.25**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -45,6 +45,8 @@ It adds:
 | Channel logos | tv-logos, then iptv-org |
 | Posters, age ratings, descriptions | TMDB, then TVmaze for series |
 | Posters for sports matches | TheSportsDB |
+| NEW, REPEAT and PREMIERE tags the source does not give | TVmaze (episode air dates) |
+| LIVE for sports matches | TheSportsDB (kick-off times) |
 | Star ratings | IMDb |
 | One main category for each programme | the source itself, TMDB, or the title |
 
@@ -103,7 +105,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.24`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.25`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -203,7 +205,14 @@ When the source says so, a programme shows small tags before its title. A progra
 | **REPEAT** (grey) | `<previously-shown>` (not shown together with NEW) |
 | **LAST CHANCE** (orange) | `<last-chance>` |
 
-The details also show **HD** or **4K** (from `<video><quality>`) and **CC** (from `<subtitles>`). Hover a programme to see its tags too. Sources that do not mark their programmes get no tags. The guide files are not changed: these come from the source and stay in it.
+The details also show **HD** or **4K** (from `<video><quality>`) and **CC** (from `<subtitles>`). Hover a programme to see its tags too.
+
+When the source does not mark a programme, the lookups fill some tags in, and they go into the guide file for your media server as well (`<new/>`, `<previously-shown/>`, `<premiere/>`, `<live/>`):
+
+- **NEW** / **REPEAT** for an episode with a season and episode number (S02E05): TVmaze knows when that episode first aired. Airing at that time (within 4 hours, for other time zones' feeds) is NEW; later is REPEAT. **PREMIERE** is added to a new S01E01. An episode TVmaze has no date for gets nothing.
+- **LIVE** for a sports match found on TheSportsDB whose kick-off falls in the programme (up to 2 hours in, for the pre-match show). A replay at another time gets nothing.
+
+A programme that already has LIVE, NEW, REPEAT or PREMIERE from its source keeps exactly those. Films and programmes without episode numbers only get the tags their source gives. Series are matched on TVmaze by title, so a series with the same name as a better-known one can get the other one's dates.
 
 ### Programme details
 
@@ -381,8 +390,8 @@ The sections are tabs across the top: **Guides** (your guides: see [Guides](#gui
 | Keep looking up titles and sports matches in the background until all are done | on | See [Background lookups](#14-background-lookups) |
 | Look up every programme and use what the services find, even when the source has its own poster or rating | on | Off: only what the source is missing is filled in. The source's own descriptions and categories are always kept. Guides from Schedules Direct always keep their own (as if off). |
 | Add IMDb star ratings | on | e.g. 7.8/10, for titles with at least 50 votes. IMDb data is for personal, non-commercial use. |
-| Use TVmaze | on | For series TMDB has no match or no poster for |
-| Use TheSportsDB | on | Posters for sports matches |
+| Use TVmaze | on | For series TMDB has no match or no poster for, and the episode dates for NEW, REPEAT and PREMIERE |
+| Use TheSportsDB | on | Posters for sports matches, and LIVE at their kick-off |
 
 Titles already looked up are kept per language and rating country; changing either means looking them up again.
 
@@ -462,9 +471,11 @@ tv-logos is searched in the channel's country (the end of its id, like `BBCOne.u
 
 For programmes with an episode number that TMDB has no match, or no poster, for. Poster (it replaces the source's), and a description if there is none. Kept 30 days (not found: 14). One guide at a time, about two requests a second.
 
+**Episode dates.** For series whose programmes have season and episode numbers but no NEW or REPEAT from the source, the list of episodes with the time each first aired (one request per series), for the tags (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**; kept 7 days (series get new episodes; not found: 14).
+
 ### TheSportsDB
 
-For programmes in the Sports group, titled like a match (with the setting off: only those without a poster): `A vs B`, `A v B`, `A at B`, `A @ B`, also after a competition ("Premier League: Leeds v Fulham"). Looked up **only in the background**. Kept 3 days (not found: 14).
+For programmes in the Sports group, titled like a match (with the setting off: only those without a poster, or without LIVE or REPEAT from the source, for the LIVE tag): `A vs B`, `A v B`, `A at B`, `A @ B`, also after a competition ("Premier League: Leeds v Fulham"). Looked up **only in the background**. Kept 3 days (not found: 14).
 
 The free key allows few requests, and the site's connections hang at times, so EPGarr is patient: 10 seconds per request, one more try, a pause of 5 minutes after three failures in a row, and when told to slow down it goes down to one lookup every 15 seconds. Many matches can take hours the first time.
 
@@ -495,7 +506,7 @@ Rules match whole words, ignoring case and punctuation; they are tried from top 
 
 ## 14. Background lookups
 
-They look up everything the builds left, without a time limit, and save as they go. TMDB (and TVmaze) and TheSportsDB run side by side. They start by themselves, at most a minute after a build left something, and after a restart. When they found something new, the guides are rebuilt.
+They look up everything the builds left, without a time limit, and save as they go. TMDB (and TVmaze), TheSportsDB and the episode dates run side by side. They start by themselves, at most a minute after a build left something, and after a restart. When they found something new, the guides are rebuilt.
 
 - **Pause** and **Start** on the Activity page. Pausing keeps all results.
 - Failed lookups are tried again with growing pauses.
@@ -639,6 +650,7 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 | Lookups during a build | TMDB 2 minutes, TVmaze 1 minute per guide |
 | Kept: TMDB | found 90 days, not found 14 |
 | Kept: TVmaze | found 30 days, not found 14 |
+| Kept: episode dates | found 7 days, not found 14 |
 | Kept: TheSportsDB | found 3 days, not found 14 |
 | Logo lists | tv-logos 7 days, iptv-org 1 day |
 | IMDb ratings file | 1 day |

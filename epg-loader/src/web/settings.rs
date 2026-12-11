@@ -619,9 +619,9 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <p class="hint">IMDb data is for personal, non-commercial use.</p>
 <label class="check"><input type="checkbox" name="replace_source" value="1"{c_replace}> Look up every programme and use what the services find, even when the source has its own poster or rating</label>
 <p class="hint">Off: only what the source is missing is filled in. The source's own descriptions and categories are always kept.</p>
-<label class="check"><input type="checkbox" name="tvmaze" value="1"{c_tvmaze}> Use TVmaze for series TMDB has no match or poster for</label>
+<label class="check"><input type="checkbox" name="tvmaze" value="1"{c_tvmaze}> Use TVmaze for series TMDB has no match or poster for, and episode dates (NEW, REPEAT, PREMIERE)</label>
 <p class="hint">Free, no key needed.</p>
-<label class="check"><input type="checkbox" name="sportsdb" value="1"{c_sports}> Use TheSportsDB for sports matches without a poster</label>
+<label class="check"><input type="checkbox" name="sportsdb" value="1"{c_sports}> Use TheSportsDB for sports matches: posters, and LIVE at kick-off</label>
 <p class="hint">Uses the TheSportsDB key above.</p>
 </section>
 <section class="card set-panel" id="logos"><h2>Channel logos</h2>

@@ -102,6 +102,8 @@ pub struct Event {
     pub found: bool,
     pub poster: Option<String>,
     pub fetched_at: i64,
+    /// Kick-off times (Unix) of the events found, for LIVE.
+    pub starts: Vec<i64>,
 }
 
 pub struct Cache {
@@ -111,11 +113,17 @@ pub struct Cache {
 
 impl Cache {
     pub fn load(conn: &Connection) -> Result<Cache> {
-        let mut st = conn.prepare("SELECT query, found, poster, fetched_at FROM sportsdb_cache")?;
+        let mut st = conn.prepare("SELECT query, found, poster, fetched_at, starts FROM sportsdb_cache")?;
         let rows = st.query_map([], |r| {
+            let starts: String = r.get(4)?;
             Ok((
                 r.get::<_, String>(0)?,
-                Event { found: r.get::<_, i64>(1)? != 0, poster: r.get(2)?, fetched_at: r.get(3)? },
+                Event {
+                    found: r.get::<_, i64>(1)? != 0,
+                    poster: r.get(2)?,
+                    fetched_at: r.get(3)?,
+                    starts: starts.split_whitespace().filter_map(|s| s.parse().ok()).collect(),
+                },
             ))
         })?;
         let mut entries = HashMap::new();
@@ -129,6 +137,17 @@ impl Cache {
     /// The poster for this event query, if one was found.
     pub fn poster(&self, query: &str) -> Option<&str> {
         self.entries.get(query).filter(|e| e.found).and_then(|e| e.poster.as_deref())
+    }
+
+    /// Is a programme from `start` to `stop` this match, live? Its kick-off is
+    /// within the programme, at most two hours in (pre-match shows), or just before it.
+    pub fn live(&self, query: &str, start: i64, stop: Option<i64>) -> bool {
+        let end = stop.filter(|&s| s > start).unwrap_or(start + 3 * 3600);
+        self.entries.get(query).is_some_and(|e| e.starts.iter().any(|&k| k >= start - 30 * 60 && k <= start + 2 * 3600 && k < end))
+    }
+
+    fn has_starts(&self, query: &str, starts: &[i64]) -> bool {
+        self.entries.get(query).is_some_and(|e| e.starts == starts)
     }
 
     /// (wanted, looked up, found) for these queries.
@@ -155,10 +174,11 @@ impl Cache {
         let tx = conn.unchecked_transaction()?;
         {
             let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO sportsdb_cache (query, found, poster, fetched_at) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO sportsdb_cache (query, found, poster, fetched_at, starts) VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
             for (k, e) in &self.pending {
-                st.execute(params![k, e.found, e.poster, e.fetched_at])?;
+                let starts = e.starts.iter().map(i64::to_string).collect::<Vec<_>>().join(" ");
+                st.execute(params![k, e.found, e.poster, e.fetched_at, starts])?;
             }
         }
         tx.commit()?;
@@ -198,6 +218,7 @@ pub fn event_query(title: &str) -> Option<String> {
 fn pick_event(v: &Value, now: i64) -> Event {
     let events = v.get("event").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut best: Option<(String, String)> = None; // (dateEvent, url)
+    let starts: Vec<i64> = events.iter().filter_map(kick_off).collect();
     for e in &events {
         let url = ["strPoster", "strThumb", "strBanner"]
             .iter()
@@ -210,9 +231,21 @@ fn pick_event(v: &Value, now: i64) -> Event {
         }
     }
     match best {
-        Some((_, url)) => Event { found: true, poster: Some(url), fetched_at: now },
-        None => Event { found: false, poster: None, fetched_at: now },
+        Some((_, url)) => Event { found: true, poster: Some(url), fetched_at: now, starts },
+        None => Event { found: false, poster: None, fetched_at: now, starts },
     }
+}
+
+/// An event's kick-off in Unix seconds: strTimestamp ("2024-05-01T19:00:00", UTC), else dateEvent + strTime.
+fn kick_off(e: &Value) -> Option<i64> {
+    let stamp = e.get("strTimestamp").and_then(Value::as_str).filter(|s| s.len() >= 19).map(String::from).or_else(|| {
+        let d = e.get("dateEvent").and_then(Value::as_str).filter(|d| d.len() == 10)?;
+        let t = e.get("strTime").and_then(Value::as_str).filter(|t| t.len() >= 8 && *t != "00:00:00")?;
+        Some(format!("{d}T{}", &t[..8]))
+    })?;
+    let n = |r: std::ops::Range<usize>| stamp.get(r)?.parse::<i64>().ok();
+    let days = timeutil::days_from_civil(n(0..4)?, n(5..7)? as u32, n(8..10)? as u32);
+    Some(days * 86_400 + n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?)
 }
 
 #[derive(Debug)]
@@ -337,6 +370,9 @@ async fn work(conn: &Connection, dir: &Path, url: &str, p: &Pace, st: &mut Statu
                     if cache.poster(&q) != e.poster.as_deref() {
                         new += 1;
                     }
+                } else if !e.starts.is_empty() && !cache.has_starts(&q, &e.starts) {
+                    // No picture, but kick-off times: LIVE needs a rebuild too.
+                    new += 1;
                 }
                 cache.insert(q, e);
                 cache.save(conn)?;
@@ -562,5 +598,32 @@ mod tests {
         assert!(e.found);
         assert_eq!(e.poster.as_deref(), Some("https://p/new.jpg"));
         assert!(!pick_event(&Value::Null, 1).found);
+    }
+
+    #[test]
+    fn a_match_at_its_kick_off_is_live() {
+        let v: Value = serde_json::from_str(
+            r#"{"event":[
+                {"dateEvent":"2026-12-12","strTimestamp":"2026-12-12T15:00:00","strThumb":"https://t/a.jpg"},
+                {"dateEvent":"2025-04-01","strTime":"19:45:00"},
+                {"dateEvent":"2024-01-01","strTime":"00:00:00"}
+            ]}"#,
+        )
+        .unwrap();
+        let e = pick_event(&v, 1);
+        let ko = timeutil::days_from_civil(2026, 12, 12) * 86_400 + 15 * 3600;
+        assert_eq!(e.starts, vec![ko, timeutil::days_from_civil(2025, 4, 1) * 86_400 + 19 * 3600 + 45 * 60]);
+        let conn = crate::db::open_memory();
+        let mut c = Cache::load(&conn).unwrap();
+        c.insert("A_vs_B".into(), e);
+        c.save(&conn).unwrap();
+        let c = Cache::load(&conn).unwrap();
+        // The broadcast with the pre-match show, and one that starts at kick-off: live.
+        assert!(c.live("A_vs_B", ko - 3600, Some(ko + 2 * 3600)));
+        assert!(c.live("A_vs_B", ko, None));
+        // The replay in the evening, and the day before: not live.
+        assert!(!c.live("A_vs_B", ko + 5 * 3600, Some(ko + 7 * 3600)));
+        assert!(!c.live("A_vs_B", ko - 86_400, Some(ko - 86_400 + 7200)));
+        assert!(!c.live("C_vs_D", ko, None));
     }
 }

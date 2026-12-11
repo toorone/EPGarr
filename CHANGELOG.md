@@ -4,6 +4,36 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.25 — 2026-12-10: tags from the lookups
+
+### Added
+- **NEW, REPEAT and PREMIERE from episode air dates.** When the source does not
+  mark a programme but it has a season and episode number, EPGarr asks
+  TVmaze when that episode first aired: airing then (within 4 hours) is
+  **NEW**, later is **REPEAT**, and a new S01E01 is also a **PREMIERE**. One
+  request per series, in the background lookups, kept 7 days.
+- **LIVE for sports matches.** A match found on TheSportsDB whose kick-off
+  falls in the programme (up to 2 hours in) is **LIVE**. A replay at another
+  time gets nothing.
+- These tags show in the TV Guide and are written into the guide files
+  (`<new/>`, `<previously-shown/>`, `<premiere/>`, `<live/>`), so media
+  servers see them too. Builds log how many were added.
+
+### Changed
+- Tags from the source always win: a programme that already says Live, New,
+  Repeat or Premiere is left as it is.
+- TheSportsDB is now also asked about matches that have a poster but no
+  LIVE or REPEAT from the source (for the LIVE tag).
+- The background lookups run without a TMDB key too (TheSportsDB and the
+  episode dates).
+- Settings › Artwork & info: the TVmaze and TheSportsDB switches say what
+  they are now used for.
+
+### When you update
+- The database gets two new tables and a column (done by itself). The tags
+  appear after the background lookups have run and the guides were rebuilt,
+  which happens by itself.
+
 ## 0.15.24 — 2026-12-10: Add Guide tile, several tags
 
 ### Changed

@@ -215,6 +215,24 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE guide_programmes ADD COLUMN aired TEXT;
     ALTER TABLE guide_programmes ADD COLUMN credits TEXT;
     "#,
+    // 9: tags from the lookups: episode air dates (NEW, REPEAT, PREMIERE) and match
+    // kick-off times (LIVE).
+    r#"
+    CREATE TABLE episode_dates (
+        norm       TEXT PRIMARY KEY,
+        found      INTEGER NOT NULL,
+        dates      TEXT NOT NULL DEFAULT '',
+        fetched_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE episodes_wanted (
+        guide_id    INTEGER NOT NULL,
+        norm        TEXT NOT NULL,
+        query       TEXT NOT NULL,
+        first_start INTEGER NOT NULL,
+        PRIMARY KEY (guide_id, norm)
+    ) WITHOUT ROWID;
+    ALTER TABLE sportsdb_cache ADD COLUMN starts TEXT NOT NULL DEFAULT '';
+    "#,
 ];
 
 pub fn open(data_dir: &Path) -> Result<Connection> {

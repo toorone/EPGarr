@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::tmdb::{LookupKey, Tmdb, TmdbCache};
+use crate::episodes;
 use crate::sportsdb;
 use crate::tvmaze;
 use crate::{
@@ -154,7 +155,8 @@ pub fn maybe_spawn(conn: &Connection, cfg: &Config, data_dir: &Path, output_dir:
     // Pending titles left, or a run that never finished (killed, rebooted).
     let unfinished = st.pending > 0 || (st.running && st.state != "done");
     let titles = !cfg.tmdb_api_key.is_empty() && (build_left > 0 || unfinished);
-    if !titles && !sports_due(conn, cfg, data_dir) {
+    let dates = cfg.tvmaze && episodes::due(conn, data_dir);
+    if !titles && !dates && !sports_due(conn, cfg, data_dir) {
         return;
     }
     // A free lock means it is not running. Release it before the child takes it.
@@ -190,10 +192,18 @@ async fn sports_pass(conn: &Connection, cfg: &Config, opts: Opts) -> Result<usiz
     sportsdb::run(conn, &cfg.base_dir, &url, &sportsdb::Pace::default()).await
 }
 
+/// Episode air dates at TVmaze (for NEW, REPEAT and PREMIERE). Returns how many series were found.
+async fn episodes_pass(conn: &Connection, cfg: &Config, opts: Opts) -> Result<usize> {
+    if opts.no_tmdb || !cfg.tvmaze {
+        return Ok(0);
+    }
+    episodes::run(conn, &cfg.base_dir, &cfg.tvmaze_url, &CANCEL).await
+}
+
 /// TMDB and TVmaze, when there is a TMDB key.
 async fn titles_pass(conn: &Connection, cfg: &Config, opts: Opts, st: &mut EnrichStatus) -> Result<usize> {
-    if cfg.tmdb_api_key.is_empty() && cfg.sportsdb {
-        st.message = "No TMDB key is set; only TheSportsDB is looked up".into();
+    if cfg.tmdb_api_key.is_empty() && !opts.no_tmdb {
+        st.message = "No TMDB key is set; only TheSportsDB and the episode dates are looked up".into();
         write_status(&cfg.base_dir, st);
         return Ok(0);
     }
@@ -244,16 +254,18 @@ pub async fn run(conn: &Connection, cfg: &Config, opts: Opts) -> Result<Outcome>
 
     let watcher = tokio::spawn(watch_cancel(flag.clone()));
     // At the same time: TheSportsDB's pace must not hold up TMDB, nor the other way round.
-    let (titles, sports) = tokio::join!(titles_pass(conn, cfg, opts, &mut st), sports_pass(conn, cfg, opts));
+    let (titles, sports, dates) =
+        tokio::join!(titles_pass(conn, cfg, opts, &mut st), sports_pass(conn, cfg, opts), episodes_pass(conn, cfg, opts));
     watcher.abort();
-    let sports = match sports {
+    let quiet = |r: Result<usize>, what: &str| match r {
         Ok(n) => n,
         Err(e) if e.downcast_ref::<Cancelled>().is_some() => 0,
         Err(e) => {
-            eprintln!("warning: TheSportsDB: {e:#}");
+            eprintln!("warning: {what}: {e:#}");
             0
         }
     };
+    let sports = quiet(sports, "TheSportsDB") + quiet(dates, "episode dates");
     // A Stop while only TheSportsDB was left is a Stop too.
     let result = titles.and_then(|n| check_cancel().map(|()| n + sports));
     std::fs::remove_file(&flag).ok();
