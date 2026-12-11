@@ -45,7 +45,7 @@ It adds:
 | Channel logos | tv-logos, then iptv-org |
 | Posters, age ratings, descriptions | TMDB, then TVmaze for series |
 | Posters for sports matches | TheSportsDB |
-| NEW, REPEAT and PREMIERE tags the source does not give | TVmaze (episode air dates) |
+| NEW, REPEAT and PREMIERE tags the source does not give | TVmaze (episode air dates, and the daily schedule) |
 | LIVE for sports matches | TheSportsDB (kick-off times) |
 | Groups nothing else gives | TVmaze (show type and genres) |
 | Star ratings | IMDb |
@@ -215,6 +215,7 @@ The details also show **HD** or **4K** (from `<video><quality>`) and **CC** (fro
 When the source does not mark a programme, the lookups fill some tags in, and they go into the guide file for your media server as well (`<new/>`, `<previously-shown/>`, `<premiere/>`, `<live/>`):
 
 - **NEW** / **REPEAT** for an episode with a season and episode number (S02E05, also "S02 E05" at the start of the description), or else an episode title (`<sub-title>`, e.g. "Ozymandias") that exactly one episode of the series has, or else a description that clearly matches one episode's summary on TVmaze: TVmaze knows when that episode first aired. Airing at that time (within 4 hours, for other time zones' feeds) is NEW; later is REPEAT. **PREMIERE** is added to a new S01E01. An episode TVmaze has no date for gets nothing.
+- **NEW** / **REPEAT** from **TVmaze's daily schedule**, when the episode cannot be told that way (sources with no episode numbers or titles, such as many IPTV guides). EPGarr fetches the schedule for each day the guide covers: US broadcast and cable (`/schedule?country=US`) and the streaming services (`/schedule/web`). A programme whose title is a show scheduled that day, airing within 4 hours of its airtime, is **NEW** (**PREMIERE** for S01E01). Any other airing of a series TVmaze knows (it is on the schedule, or its episode list was found) is **REPEAT**; not for News, Sports and Weather, which are only marked NEW, and never for films. A day whose schedule could not be fetched gets nothing from it. A build's details show how many tags came from the schedule (**Tags added › From TVmaze's daily schedule**).
 - **LIVE** for a sports match found on TheSportsDB whose kick-off falls in the programme (up to 2 hours in, for the pre-match show). A replay at another time gets nothing.
 
 A programme that already has LIVE, NEW, REPEAT or PREMIERE from its source keeps exactly those. Matching by description: the episode whose summary shares the most telling words with the description (at least three, and twice as many as the next episode) is the one; words in many of the series' episodes, such as the main characters' names, don't count. Expect about a third of such programmes to be matched, and a few wrong ones (about 1 in 20 in tests), mostly the episode next to the right one. It is only tried for titles TMDB or TVmaze know as a TV show. Films, and programmes with none of these, only get the tags their source gives. Series are matched on TVmaze by title, so a series with the same name as a better-known one can get the other one's dates.
@@ -478,7 +479,9 @@ tv-logos is searched in the channel's country (the end of its id, like `BBCOne.u
 
 For programmes with an episode number that TMDB has no match, or no poster, for. Poster (it replaces the source's), and a description if there is none; other programmes without a description get the summary of the show when its name is the title. Also for titles nothing gives a group: the show's type and genres give one (see [Categories](#13-categories-groups)). Kept 30 days (not found: 14). One guide at a time, about two requests a second.
 
-**Episode dates.** For series whose programmes have a season and episode number, an episode title or (for titles known as TV shows) a description, the list of episodes with their titles, summaries, minutes and the time each first aired (one request per series), for the tags and the [episode details](#programme-details-from-the-services) (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**, next to TMDB; when they are in, the guides are rebuilt at once (without waiting for TMDB). Kept 7 days (series get new episodes; not found: 14). The first time this takes about half a second per series; the Log tab shows the progress ("Episode dates: …"). It needs **Keep looking up … in the background** on.
+**Episode dates.** For series whose programmes have a season and episode number, an episode title or (for titles known as TV shows) a description, the list of episodes with their titles, summaries, minutes and the time each first aired (one request per series), for the tags and the [episode details](#programme-details-from-the-services) (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**, next to TMDB; when they are in, the guides are rebuilt at once (without waiting for TMDB; if a build is running then, as soon as it ends). Kept 7 days (series get new episodes; not found: 14). The first time this takes about half a second per series; the Log tab shows the progress ("Episode dates: …"). It needs **Keep looking up … in the background** on.
+
+**Daily schedule.** TVmaze's schedule of each day the guides cover (from 2 days back to 14 ahead), US broadcast and streaming: two requests per day, fetched during builds, asked for again after 6 hours for days still to come, removed 2 days after. For the NEW and REPEAT tags of programmes whose episode cannot be told (see [Tags](#tags-live-new-repeat)).
 
 ### Programme details from the services
 

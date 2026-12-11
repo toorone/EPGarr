@@ -46,7 +46,7 @@ const SAME_DAY: i64 = 18 * 3600;
 pub const STATUS_FILE: &str = "episodes_status.json";
 
 /// The tags a programme can get here; one that has any of them is left alone.
-const AIRING_TAGS: u8 = TAG_LIVE | TAG_NEW | TAG_REPEAT | TAG_PREMIERE;
+pub const AIRING_TAGS: u8 = TAG_LIVE | TAG_NEW | TAG_REPEAT | TAG_PREMIERE;
 
 /// Which episode a programme is.
 #[derive(Debug, Clone, PartialEq)]
@@ -375,6 +375,11 @@ impl Cache {
         Cache { entries, index }
     }
 
+    /// Is this series known to TVmaze (its episode list was found)?
+    pub fn knows(&self, norm: &str) -> bool {
+        self.entries.get(norm).is_some_and(|d| d.found)
+    }
+
     /// The episode this programme is, when it can be told: by its number, its episode title or its description.
     pub fn episode(&self, p: &ProgInfo) -> Option<Episode<'_>> {
         let (norm, _, which) = wants(p)?;
@@ -397,7 +402,7 @@ impl Cache {
 }
 
 /// "2008-01-21T03:00:00+00:00" (TVmaze's airstamp) -> Unix seconds.
-fn parse_stamp(s: &str) -> Option<i64> {
+pub fn parse_stamp(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' {
         return None;

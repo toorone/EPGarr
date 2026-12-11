@@ -281,6 +281,16 @@ const MIGRATIONS: &[&str] = &[
     UPDATE episode_dates SET wanted_at = CAST(strftime('%s', 'now') AS INTEGER);
     UPDATE sportsdb_cache SET wanted_at = CAST(strftime('%s', 'now') AS INTEGER);
     "#,
+    // 15: TVmaze's daily schedules (US broadcast and streaming), for NEW / REPEAT without episode numbers.
+    r#"
+    CREATE TABLE tvmaze_schedule (
+        day        TEXT NOT NULL,
+        kind       TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL,
+        shows      TEXT NOT NULL,
+        PRIMARY KEY (day, kind)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// A transaction that writes: it takes the write lock at the start (BEGIN IMMEDIATE), waiting

@@ -6,6 +6,27 @@ update.
 
 ## Unreleased
 
+### Added
+- **NEW / REPEAT from TVmaze's daily schedule**, for guides with no episode
+  numbers or episode titles (such as privateiptvaccess, where no programme
+  got a tag). Builds fetch TVmaze's schedule for each guide day: US broadcast
+  and cable (`/schedule?country=US`) and streaming (`/schedule/web`). A
+  programme whose title is a scheduled show, airing within 4 hours of its
+  airtime, gets NEW (PREMIERE for S01E01); any other airing of a series
+  TVmaze knows gets REPEAT (not News, Sports or Weather, which only get NEW,
+  and never films). When the episode itself is known (number, episode title
+  or description), that still decides. On the privateiptvaccess guide this
+  tagged 12,432 programmes in one build (6,811 NEW, 5,621 REPEAT), before any
+  episode lists were looked up. The build details show it under Tags added
+  as "From TVmaze's daily schedule".
+
+### Changed
+- **The episode-dates rebuild no longer waits for TMDB when a build is
+  running.** When the background episode lookups were done while a guide was
+  being built, the rebuild with their tags was left until the TMDB lookups
+  finished, which can take hours after an update. It now starts as soon as
+  the running build ends.
+
 ### Fixed
 - **"error: saving the TMDB cache: database is locked"** when the background
   lookups saved while guides were being built (right after an update, when

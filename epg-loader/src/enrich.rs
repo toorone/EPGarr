@@ -195,6 +195,10 @@ async fn sports_pass(conn: &Connection, cfg: &Config, opts: Opts) -> Result<usiz
 /// Episode air dates at TVmaze (for NEW, REPEAT and PREMIERE). Returns how many series were
 /// found and not yet in the guides. They are much quicker than the TMDB lookups, so the
 /// guides are rebuilt with them right away instead of after TMDB is done.
+/// How often the episode-dates rebuild checks whether a running build has ended, and how long it waits at most.
+const REBUILD_POLL_SECS: u32 = 15;
+const REBUILD_WAIT_MAX: Duration = Duration::from_secs(3 * 3600);
+
 async fn episodes_pass(conn: &Connection, cfg: &Config, opts: Opts) -> Result<usize> {
     if opts.no_tmdb || !cfg.tvmaze {
         return Ok(0);
@@ -204,13 +208,29 @@ async fn episodes_pass(conn: &Connection, cfg: &Config, opts: Opts) -> Result<us
         return Ok(found);
     }
     println!("Episode dates: rebuilding the guides with the dates of {found} series");
-    match build_guides(conn, cfg, None, false, opts).await {
-        Ok(Outcome::Built) => Ok(0),
-        // A build is running, or it failed: the rebuild at the end adds them.
-        Ok(_) => Ok(found),
-        Err(e) => {
-            eprintln!("warning: rebuilding the guides with the episode dates: {e:#}");
-            Ok(found)
+    // A build is running (often one the scheduler started): rebuild as soon as it ends, not
+    // only once the TMDB lookups are done, which can take hours.
+    let mut waited = false;
+    let started = Instant::now();
+    loop {
+        match build_guides(conn, cfg, None, false, opts).await {
+            Ok(Outcome::Built) => return Ok(0),
+            Ok(Outcome::Busy) if started.elapsed() < REBUILD_WAIT_MAX => {
+                if !waited {
+                    println!("Episode dates: a build is running; rebuilding as soon as it ends");
+                    waited = true;
+                }
+                for _ in 0..REBUILD_POLL_SECS {
+                    check_cancel()?;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+            // Still busy after hours: the rebuild at the end adds them.
+            Ok(Outcome::Busy) => return Ok(found),
+            Err(e) => {
+                eprintln!("warning: rebuilding the guides with the episode dates: {e:#}");
+                return Ok(found);
+            }
         }
     }
 }
