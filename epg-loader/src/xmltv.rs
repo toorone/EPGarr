@@ -71,6 +71,25 @@ pub const TAG_HD: u8 = 32;
 pub const TAG_UHD: u8 = 64;
 pub const TAG_CC: u8 = 128;
 
+/// HD or 4K from a channel's name: "BBC One HD", "Sky NewsHD", "Sports 4K", "UHD 1".
+pub fn quality_of_name(name: &str) -> Option<u8> {
+    let words: Vec<&str> = name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if words.iter().any(|w| matches!(*w, "4K" | "UHD" | "4k")) || words.last().is_some_and(|w| w.ends_with("UHD")) {
+        return Some(TAG_UHD);
+    }
+    // "HD" as a word, or stuck to the end of the last one ("NewsHD"); not "HDNet" or "HDL".
+    let hd = |w: &str| w == "HD" || w == "FHD" || (w.len() > 2 && w.ends_with("HD") && w[..w.len() - 2].chars().last().is_some_and(|c| c.is_ascii_lowercase()));
+    (words.contains(&"HD") || words.last().is_some_and(|w| hd(w))).then_some(TAG_HD)
+}
+
+/// A title that says it is on live: "Live: College Basketball", "LIVE - Darts", "Darts (Live)",
+/// "Golf [LIVE]". Not a show called so ("Saturday Night Live", "Live with Kelly and Mark").
+pub fn live_in_title(title: &str) -> bool {
+    let t = title.trim().to_ascii_lowercase();
+    let after = |p: &str| t.strip_prefix(p).is_some_and(|r| r.trim_start().starts_with([':', '-', '|', '\u{2013}']));
+    after("live") || t.ends_with("(live)") || t.ends_with("[live]") || t.starts_with("(live)") || t.starts_with("[live]")
+}
+
 /// The tags shown in the TV Guide, e.g. "Live,New", or None.
 pub fn tag_list(tags: u8) -> Option<String> {
     const NAMES: [(u8, &str); 8] = [
@@ -565,6 +584,12 @@ fn write_prog_additions<T: Write>(w: &mut Writer<T>, p: &ProgPlan) -> Result<()>
         write_text_el(w, "value", value)?;
         w.write_event(Event::End(BytesEnd::new("star-rating")))?;
     }
+    // HD or 4K from the channel's name (only planned where the source has no <video> quality).
+    if p.tags & (TAG_HD | TAG_UHD) != 0 {
+        w.write_event(Event::Start(BytesStart::new("video")))?;
+        write_text_el(w, "quality", if p.tags & TAG_UHD != 0 { "UHD" } else { "HDTV" })?;
+        w.write_event(Event::End(BytesEnd::new("video")))?;
+    }
     for (bit, name) in [(TAG_LIVE, "live"), (TAG_REPEAT, "previously-shown"), (TAG_PREMIERE, "premiere"), (TAG_NEW, "new")] {
         if p.tags & bit != 0 {
             let mut el = BytesStart::new(name);
@@ -974,5 +999,25 @@ mod tests {
         assert!(!text.contains("old/a.png"), "{text}");
         assert_eq!(text.matches("<icon").count(), 1, "{text}");
         assert!(text.contains("new/a.png"), "{text}");
+    }
+
+    #[test]
+    fn hd_from_the_channel_name_and_live_from_the_title() {
+        for (name, q) in [("BBC One HD", Some(TAG_HD)), ("Sky NewsHD", Some(TAG_HD)), ("Disney JuniorHD", Some(TAG_HD)), ("ESPN FHD", Some(TAG_HD)),
+            ("Sports 4K", Some(TAG_UHD)), ("UHD 1", Some(TAG_UHD)), ("HDNet Movies", None), ("HDL", None), ("CBS RaleighDurham", None), ("CNN", None)]
+        {
+            assert_eq!(quality_of_name(name), q, "{name}");
+        }
+        for (t, live) in [("Live: College Basketball", true), ("LIVE - Darts", true), ("Golf (Live)", true), ("[LIVE] Snooker", true),
+            ("Saturday Night Live", false), ("Live with Kelly and Mark", false), ("Live PD Presents", false), ("Liverpool v Leeds", false)]
+        {
+            assert_eq!(live_in_title(t), live, "{t}");
+        }
+        // Planned HD goes in as <video><quality>.
+        let xml = br#"<tv><programme start="1" channel="a"><title>T</title></programme></tv>"#;
+        let out = rewrite(xml, &HashMap::new(), &[ProgPlan { tags: TAG_HD | TAG_LIVE, ..Default::default() }]).unwrap();
+        let s = String::from_utf8(out).unwrap();
+        assert!(s.contains("<video><quality>HDTV</quality></video><live/>"), "{s}");
+        assert_eq!(scan(s.as_bytes()).unwrap().programmes[0].tags, TAG_HD | TAG_LIVE, "read back the same");
     }
 }

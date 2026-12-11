@@ -296,6 +296,9 @@ struct Status {
     /// Of those, programmes tagged from TVmaze's daily schedule.
     #[serde(default)]
     tags_schedule: usize,
+    /// HD or 4K from the channel's name.
+    #[serde(default)]
+    tags_hd: usize,
     tvmaze_lookups: usize,
     /// Series left for the background lookups because the TVmaze time budget ran out.
     tvmaze_deferred: usize,
@@ -1059,6 +1062,7 @@ struct Added {
     tags_premiere: usize,
     tags_live: usize,
     tags_schedule: usize,
+    tags_hd: usize,
     descs_tvmaze: usize,
     /// From matches made by hand.
     hand_posters: usize,
@@ -1080,6 +1084,8 @@ struct Planner<'a> {
     eps: &'a episodes::Cache,
     /// TVmaze's daily schedules, for tags when the episode cannot be told.
     sched: &'a schedule::Schedule,
+    /// HD / 4K from the channel's name ("BBC One HD"), by channel id.
+    quality: &'a HashMap<String, u8>,
     /// Genre names, when genres are added.
     genres: Option<&'a genres::Names>,
     /// Which details to fill in.
@@ -1246,6 +1252,17 @@ impl Planner<'_> {
                     plan.tags = t;
                     a.tags_schedule += 1;
                 }
+            }
+        }
+        // LIVE written in the title ("Live: College Basketball", "… (Live)").
+        if p.tags & (xmltv::TAG_LIVE | xmltv::TAG_REPEAT) == 0 && plan.tags & xmltv::TAG_REPEAT == 0 && p.title.as_deref().is_some_and(xmltv::live_in_title) {
+            plan.tags |= xmltv::TAG_LIVE;
+        }
+        // HD or 4K from the channel's name, where the source has no <video> quality.
+        if p.tags & (xmltv::TAG_HD | xmltv::TAG_UHD) == 0 {
+            if let Some(&q) = self.quality.get(&p.channel) {
+                plan.tags |= q;
+                a.tags_hd += 1;
             }
         }
         a.tags_new += (plan.tags & xmltv::TAG_NEW != 0) as usize;
@@ -1889,13 +1906,13 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     let sched = if cfg.tvmaze {
         let days = schedule::days_to_fetch(&sched_days, timeutil::now_unix());
         if !opts.no_tmdb && !days.is_empty() {
-            match schedule::refresh(conn, &client, schedule::base_of(&cfg.tvmaze_url), &days, timeutil::now_unix()).await {
+            match schedule::refresh(conn, &client, schedule::base_of(&cfg.tvmaze_url), &cfg.logo_country, &days, timeutil::now_unix()).await {
                 Ok(0) => {}
                 Ok(n) => println!("TVmaze schedule: {n} daily lists fetched"),
                 Err(e) => warnings.push(format!("TVmaze schedule: {e:#} (what was fetched before is used)")),
             }
         }
-        schedule::Schedule::load(conn, &days)?
+        schedule::Schedule::load(conn, &days, &cfg.logo_country)?
     } else {
         schedule::Schedule::default()
     };
@@ -1912,6 +1929,10 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     // The TMDB results are saved above, so stopping here loses nothing.
     check_cancel()?;
 
+    // HD / 4K by the channel's name, for the programmes whose source does not say.
+    let quality: HashMap<String, u8> =
+        channels.iter().filter_map(|c| xmltv::quality_of_name(c.names.first()?).map(|q| (c.id.clone(), q))).collect();
+
     // 5. Plan the additions and write, one programme at a time
     let mut planner = Planner {
         choose: &choose,
@@ -1920,6 +1941,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         sdb: &sdb,
         eps: &eps,
         sched: &sched,
+        quality: &quality,
         genres: genre_names.as_ref(),
         details: cfg.details,
         imdb: &imdb_map,
@@ -1987,10 +2009,10 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     if !a.details.is_empty() {
         println!("Added details: {}", a.details.iter().map(|(k, v)| format!("{v} {k}")).collect::<Vec<_>>().join(", "));
     }
-    if a.tags_new + a.tags_repeat + a.tags_live > 0 {
+    if a.tags_new + a.tags_repeat + a.tags_live + a.tags_hd > 0 {
         println!(
-            "Added tags: {} NEW, {} REPEAT, {} PREMIERE, {} LIVE ({} from TVmaze's daily schedule)",
-            a.tags_new, a.tags_repeat, a.tags_premiere, a.tags_live, a.tags_schedule
+            "Added tags: {} NEW, {} REPEAT, {} PREMIERE, {} LIVE, {} HD/4K ({} from TVmaze's daily schedule)",
+            a.tags_new, a.tags_repeat, a.tags_premiere, a.tags_live, a.tags_hd, a.tags_schedule
         );
     }
     let status = Status {
@@ -2034,6 +2056,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         tags_premiere: a.tags_premiere,
         tags_live: a.tags_live,
         tags_schedule: a.tags_schedule,
+        tags_hd: a.tags_hd,
         tvmaze_lookups,
         tvmaze_deferred,
         posters_from_sportsdb: a.posters_sportsdb,
@@ -2109,6 +2132,7 @@ mod tests {
         let choose = Chooser { overrides: &overrides, rules: &rules, manual_titles: &manual, horizon: None, sportsdb: false, replace: false };
         let imdb = HashMap::new();
         let sched = schedule::Schedule::default();
+        let quality = HashMap::new();
         let mut planner = Planner {
             choose: &choose,
             cache: &cache,
@@ -2116,6 +2140,7 @@ mod tests {
             sdb: &sdb,
             eps: &eps,
             sched: &sched,
+            quality: &quality,
             genres: None,
             details: config::Details::default(),
             imdb: &imdb,
@@ -2188,6 +2213,7 @@ mod tests {
                                  { "airstamp": "2024-01-01T23:00:00+00:00", "season": 1, "number": 1, "show": { "name": "Fresh Start" } }])],
             [day],
         );
+        let quality = HashMap::new();
         let mut planner = Planner {
             choose: &choose,
             cache: &cache,
@@ -2195,6 +2221,7 @@ mod tests {
             sdb: &sdb,
             eps: &eps,
             sched: &sched,
+            quality: &quality,
             genres: None,
             details: config::Details::default(),
             imdb: &imdb,

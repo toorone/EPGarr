@@ -46,6 +46,8 @@ const SAME_DAY: i64 = 18 * 3600;
 pub const STATUS_FILE: &str = "episodes_status.json";
 
 /// The tags a programme can get here; one that has any of them is left alone.
+/// Seasons numbered from here on are years (talk shows, award shows): their episode 1 is no premiere.
+pub const YEAR_SEASON: u32 = 1900;
 pub const AIRING_TAGS: u8 = TAG_LIVE | TAG_NEW | TAG_REPEAT | TAG_PREMIERE;
 
 /// Which episode a programme is.
@@ -151,7 +153,8 @@ pub fn season_episode(label: &str) -> Option<(u32, u32)> {
 pub fn tags_for(start: i64, aired: i64, approx: bool, season: u32, episode: u32) -> u8 {
     let near = if approx { SAME_DAY } else { SAME_AIRING };
     if (start - aired).abs() <= near {
-        if season == 1 && episode == 1 {
+        // A season's first episode is a (season) premiere; not where TVmaze numbers seasons by year.
+        if episode == 1 && season < YEAR_SEASON {
             TAG_NEW | TAG_PREMIERE
         } else {
             TAG_NEW
@@ -821,5 +824,19 @@ mod tests {
         save(&conn, &[("other".into(), Dates { found: true, fetched_at: now - 86_400, ..Default::default() })]).unwrap();
         assert_eq!(todo(&conn, now).unwrap().len(), 1);
         assert_eq!(todo(&conn, now + FOUND_TTL).unwrap().len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod premiere_tests {
+    use super::*;
+
+    #[test]
+    fn a_seasons_first_episode_is_a_premiere() {
+        assert_eq!(tags_for(100, 100, false, 1, 1), TAG_NEW | TAG_PREMIERE);
+        assert_eq!(tags_for(100, 100, false, 4, 1), TAG_NEW | TAG_PREMIERE, "season premiere");
+        assert_eq!(tags_for(100, 100, false, 4, 2), TAG_NEW);
+        assert_eq!(tags_for(100, 100, false, 2026, 1), TAG_NEW, "a season that is a year");
+        assert_eq!(tags_for(100 + 86_400 * 30, 100, false, 4, 1), TAG_REPEAT, "a rerun of it is not");
     }
 }

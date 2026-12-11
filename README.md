@@ -84,7 +84,7 @@ Addresses in your own network or on the server are refused, also after a redirec
 - **Local channels:** the FCC (over the air) and Schedules Direct (cable and satellite, your own account)
 - **Posters, ratings and descriptions:** TMDB and TVmaze; Schedules Direct guides bring their own
 - **Sports posters:** TheSportsDB
-- **NEW / REPEAT / PREMIERE / LIVE tags** the source leaves out: from episode air dates and the daily schedule (TVmaze) and match kick-off times (TheSportsDB)
+- **NEW / REPEAT / PREMIERE / LIVE / HD tags** the source leaves out: from episode air dates and the daily schedule (TVmaze) and match kick-off times (TheSportsDB)
 - **Star ratings:** IMDb
 - **Genres, cast and crew, year, running time, country and language, wide pictures:** TMDB and TVmaze, where the guide has none
 - **Episode numbers, titles, summaries and first airing** the source leaves out: TVmaze's episode lists

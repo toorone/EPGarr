@@ -19,6 +19,23 @@ update.
   tagged 12,432 programmes in one build (6,811 NEW, 5,621 REPEAT), before any
   episode lists were looked up. The build details show it under Tags added
   as "From TVmaze's daily schedule".
+- **More tags, for every guide.** All of these work for any guide you add,
+  not only privateiptvaccess, and only where the source has no tag of its own:
+  - **PREMIERE** for every season's first episode (S04E01 too, not only
+    S01E01), from the schedule and from the episode lists. Not for shows whose
+    seasons are years (talk and award shows) nor news and sports.
+  - **LIVE** for sports and live news at their scheduled airtime (within 90
+    minutes): daily news and morning shows such as Today, Good Morning America
+    or Meet the Press; not weekly evening magazines such as 60 Minutes or
+    Dateline, which are taped.
+  - **LIVE** for titles that say so: "Live: College Basketball", "Golf (Live)".
+  - **HD** / **4K** from the channel's name ("BBC One HD", "Sky NewsHD"),
+    written into the guide file as `<video><quality>`.
+  - The schedule follows each guide's **Logo country** (GB for uk, CA, …),
+    so guides from other countries get their country's schedule.
+  On privateiptvaccess one build now adds 6,811 NEW, 5,621 REPEAT, 16
+  PREMIERE, 2,106 LIVE and 748 HD. The build details show HD / 4K under Tags
+  added. LAST CHANCE and CC still only come from the source.
 
 ### Changed
 - **The episode-dates rebuild no longer waits for TMDB when a build is
