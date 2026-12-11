@@ -1357,6 +1357,12 @@ mod tests {
         assert!(!x.contains("previously-shown"));
         let rerun = json!({ "programID": "EP012345670089", "airDateTime": "2026-12-09T01:00:00Z", "duration": 1800 });
         assert!(sd_programme("X.us", &rerun, &prog, None).unwrap().contains(r#"<previously-shown start="20261208"/>"#));
+        // A live, new premiere keeps every tag, all the way to the TV Guide.
+        let live = json!({ "programID": "EP012345670090", "airDateTime": "2026-12-09T02:00:00Z", "duration": 3600, "new": true, "premiere": true, "liveTapeDelay": "Live", "videoProperties": ["hdtv"] });
+        let lx = sd_programme("WGNTV.us", &live, &prog, None).unwrap();
+        let tv = format!("<tv>{lx}</tv>");
+        let tags = crate::xmltv::scan(tv.as_bytes()).unwrap().programmes[0].tags;
+        assert_eq!(crate::xmltv::tag_list(tags).as_deref(), Some("Live,New,Premiere,HD"), "{lx}");
         let lineup = json!({ "map": [{ "stationID": "19622", "atscMajor": 11, "atscMinor": 1 }, { "stationID": "58646", "channel": "0202" }], "stations": [{ "stationID": "19622", "callsign": "WTTW", "name": "WTTW", "affiliate": "PBS" }, { "stationID": "58646", "callsign": "CNNHD", "name": "CNN HD" }] });
         let v = sd_lineup_channels(&lineup);
         assert_eq!((v[0].number.as_str(), v[0].tvg_id.as_str(), v[0].network.as_str()), ("11.1", "WTTW.us", "PBS"));

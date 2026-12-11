@@ -92,7 +92,8 @@
     var ids = Array.prototype.map.call(want.querySelectorAll(':scope > [data-id]'), function (x) { return x.dataset.id; });
     var now = Array.prototype.map.call(box.querySelectorAll(':scope > [data-id]'), function (x) { return x.dataset.id; });
     if (ids.join() === now.join() || ids.slice().sort().join() !== now.slice().sort().join()) return;
-    ids.forEach(function (id) { box.appendChild(box.querySelector(':scope > [data-id="' + id + '"]')); });
+    var tail = box.querySelector(':scope > :not([data-id])');
+    ids.forEach(function (id) { box.insertBefore(box.querySelector(':scope > [data-id="' + id + '"]'), tail); });
   }
 
   var busy = false, again = false, reloadLater = 0;

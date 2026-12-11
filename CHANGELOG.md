@@ -4,6 +4,18 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## Unreleased
+
+### Changed
+- **Settings › Guides:** the bar at the top (the "Guides" heading and the
+  **+ Add guide** button) is gone. Adding a guide is now an empty tile with a
+  big **+ Add Guide** after the last guide card. It stays last when you
+  reorder guides.
+- **TV Guide tags:** checked that a programme shows all its tags together,
+  e.g. **LIVE** and **NEW**, or **PREMIERE**, **NEW** and **LAST CHANCE**. A
+  test now covers a live, new premiere from Schedules Direct. The
+  documentation says so.
+
 ## 0.15.23 — 2026-12-10: security fixes
 
 ### Fixed

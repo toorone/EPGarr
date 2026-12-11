@@ -193,7 +193,7 @@ Your place, day and group are remembered for 30 minutes when you go to another p
 
 ### Tags: Live, New, Repeat…
 
-When the source says so, a programme shows small tags before its title:
+When the source says so, a programme shows small tags before its title. A programme can have several at once, e.g. **LIVE** and **NEW**, or **PREMIERE**, **NEW** and **LAST CHANCE**:
 
 | Tag | When the source has |
 |---|---|
@@ -263,7 +263,7 @@ Your guides are in **Settings › Guides**. **Local Lineup**, the channels at a 
 
 ### Add or edit a guide
 
-**+ Add guide**, or the pencil on a card.
+The **+ Add Guide** tile after the last guide card, or the pencil on a card.
 
 | Field | Meaning |
 |---|---|

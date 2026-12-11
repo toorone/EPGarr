@@ -139,6 +139,15 @@ table.compact td, table.compact th { padding-top: 0.4rem; padding-bottom: 0.4rem
 .guide-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 1.25rem; align-items: stretch; }
 .guide-list > .card { margin: 0; min-width: 0; }
 .guide-card.is-off { opacity: 0.6; }
+/* The last tile of Settings › Guides: an empty card with a + that adds a guide. */
+.guide-list > .guide-add {
+  order: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4rem;
+  min-height: 12rem; padding: 1.5rem; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer;
+  margin: 0; border-radius: var(--radius); background: transparent; border: 2px dashed color-mix(in srgb, var(--muted) 45%, transparent);
+  box-shadow: none; filter: none; transform: none; transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.guide-list > .guide-add:hover, .guide-list > .guide-add:focus-visible { box-shadow: none; color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); outline: none; }
+.guide-add-plus { font-size: 2.6rem; font-weight: 300; line-height: 1; }
 .guide-src { margin: 0 0 0.6rem; font-size: 0.88rem; }
 .guide-err { margin: 0 0 0.6rem; font-size: 0.88rem; }
 .guide-test { margin: 0 0 0.6rem; font-size: 0.85rem; }

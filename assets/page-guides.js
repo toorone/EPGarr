@@ -41,7 +41,8 @@
             toast('Order saved');
           })
           .catch(function (e) {
-            before.forEach(function (c) { list.appendChild(c); });
+            var tail = list.querySelector('.guide-add');
+            before.forEach(function (c) { list.insertBefore(c, tail); });
             toast(e.message || 'Could not save the order', true);
           });
       }
