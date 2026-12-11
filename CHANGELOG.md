@@ -4,7 +4,7 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
-## Unreleased
+## 0.15.24 — 2026-12-10: Add Guide tile, several tags
 
 ### Changed
 - **Settings › Guides:** the bar at the top (the "Guides" heading and the
