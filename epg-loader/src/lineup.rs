@@ -771,6 +771,10 @@ async fn sd_artwork(sd: &Sd, client: &reqwest::Client, data_dir: &Path, address:
             continue;
         }
         if let Some(f) = ["jpg", "png"].iter().map(|e| format!("{root}.{e}")).find(|f| dir.join(f).is_file()) {
+            // Used now: the cache cleanup keeps pictures used in the last 30 days.
+            if let Ok(file) = std::fs::File::options().write(true).open(dir.join(&f)) {
+                file.set_modified(std::time::SystemTime::now()).ok();
+            }
             out.insert(root.to_string(), format!("{address}/sdart/{f}"));
         } else {
             want.push((root.to_string(), root.starts_with("MV")));

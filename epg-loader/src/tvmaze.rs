@@ -106,8 +106,8 @@ impl Cache {
         let tx = conn.unchecked_transaction()?;
         {
             let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO tvmaze_cache (norm_title, found, poster, summary, genres, fetched_at, kind, name, year, runtime)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT OR REPLACE INTO tvmaze_cache (norm_title, found, poster, summary, genres, fetched_at, kind, name, year, runtime, wanted_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CAST(strftime('%s', 'now') AS INTEGER))",
             )?;
             for (k, s) in &self.pending {
                 st.execute(params![k, s.found, s.poster, s.summary, s.genres.join("|"), s.fetched_at, s.kind, s.name, s.year, s.runtime])?;

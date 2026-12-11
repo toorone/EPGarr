@@ -306,6 +306,18 @@ pub async fn run(conn: &Connection, cfg: &Config, opts: Opts) -> Result<Outcome>
         }
     };
 
+    // Cache cleanup, once a day: what no guide has wanted for 30 days.
+    if !opts.dry_run {
+        match crate::cleanup::run_if_due(conn, dir, cfg.imdb_ratings) {
+            Ok(Some(r)) => {
+                for line in r.log_lines() {
+                    println!("{line}");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("warning: cache cleanup: {e:#}"),
+        }
+    }
     if found > 0 && !opts.dry_run {
         st.state = "building".into();
         st.message = format!("Rebuilding the guide with {found} new results");

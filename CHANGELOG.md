@@ -19,6 +19,8 @@ update.
   up again once (in the background, at TheSportsDB's slow pace).
 
 ### When you update
+- The 30 days of the cache cleanup start with the update: nothing is
+  removed before then.
 - The TMDB titles already found are looked up once more, for their cast,
   year, running time, country, language and wide picture (with your key,
   within each build's time budget and in the background; two requests per
@@ -63,15 +65,27 @@ update.
   is), each programme gets its match's genres as more `<category>` elements:
   TMDB's (Thriller, Crime, Comedy, …), and TVmaze's for series (also
   Medical, Legal, Travel and the like). Genres the source already has, and
-  the main group, are not added again. TMDB's names are in the language set
+  the main group, are not added again; at most 3 per programme (TMDB's
+  first). TMDB's names are in the language set
   in Settings (its genre lists, fetched once a month); TVmaze's genres that
   TMDB also has use the same names, the others stay in English. Media
   servers show them as the programme's genres. Switch: Settings › Artwork &
   info › **Add genres from the lookups** (on).
-- **Genre chips in the TV Guide**, after the group chips: the guide's 40
-  most common genres (the source's own included). One picked shows only the
-  channels with such a programme that day, and greys out their other
-  programmes. It works together with a group chip and the channel search.
+- **A Genre drop-down in the TV Guide**, next to the group chips: the
+  guide's 40 most common genres (the source's own included), with how many
+  programmes have each. One picked shows only the channels with such a
+  programme that day, and greys out their other programmes. It works
+  together with a group chip and the channel search. On screens narrower
+  than about 1600 pixels the groups and the drop-down get a line of their
+  own under the days and the search.
+- **Cache cleanup.** Once a day, with the background lookups, what the
+  lookups saved for titles no guide has wanted for 30 days is removed:
+  TMDB titles, TVmaze shows, episode lists and TheSportsDB matches. So are
+  Schedules Direct pictures no guide has used for 30 days. With IMDb star
+  ratings off, the copy of IMDb's ratings goes too (while they are on, it is
+  IMDb's whole file, replaced every day). Matches you made with Identify
+  and your channel logos and groups are always kept. The Activity log says
+  what was removed ("Cache cleanup: …", with up to 10 names per kind).
 - A build's details: **Genres added**.
 - **Groups from TVmaze.** A programme that gets no group from the source's
   categories, TMDB or the title words now takes one from its TVmaze show:

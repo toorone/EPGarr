@@ -13,7 +13,7 @@
   var el = function (id) { return document.getElementById(id); };
   var scroller = el('g-scroll'), inner = el('g-inner'), head = el('g-head'), body = el('g-body');
   var nowLine = el('g-nowline'), status = el('g-status'), wrap = el('g-wrap');
-  var panel = el('g-panel'), detail = el('g-detail'), chipsBox = el('g-chips'), search = el('g-search');
+  var panel = el('g-panel'), detail = el('g-detail'), chipsBox = el('g-chips'), search = el('g-search'), genreBox = el('g-genre-box');
   if (!scroller) return;
 
   var S = {
@@ -22,7 +22,7 @@
     min: 0, max: 0, now: Math.floor(Date.now() / 1000),
     dayStart: 0, dayEnd: 0,
     group: '', query: '',
-    genre: '',           // a genre chip: only channels with such a programme that day
+    genre: '',           // the Genre drop-down: only channels with such a programme that day
     genreCh: null,       // Set of those channels' positions (null while loading)
     cache: new Map(),    // pos -> programmes for the current day
     pending: new Set(),
@@ -337,7 +337,7 @@
   corner.appendChild(sortWrap);
   showSort();
 
-  // The channels to show: the group chip, the genre chip and the channel search.
+  // The channels to show: the group chip, the genre and the channel search.
   function keep(c) {
     var q = S.query.toLowerCase();
     if (S.group && c[4] !== S.group) return false;
@@ -351,7 +351,7 @@
     resetRows();
   }
 
-  // A genre chip: ask which channels have such a programme on the day shown.
+  // A genre picked: ask which channels have such a programme on the day shown.
   function loadGenre() {
     if (!S.genre) { S.genreCh = null; applyFilter(); return; }
     var g = S.genre, day = S.dayStart;
@@ -365,26 +365,33 @@
     });
   }
 
-  function buildGenreChips(genres) {
+  // The Genre drop-down: the guide's most common genres, with how many programmes have each.
+  function buildGenres(genres) {
+    if (!genreBox) return;
+    genreBox.textContent = '';
+    genreBox.hidden = !genres.length;
     if (!genres.length) return;
-    chipsBox.appendChild(make('span', 'g-chip-sep'));
+    var label = make('label', 'sr-only', 'Genre');
+    label.htmlFor = 'g-genre';
+    var sel = make('select');
+    sel.id = 'g-genre';
+    var all = make('option', '', 'All genres');
+    all.value = '';
+    sel.appendChild(all);
     genres.forEach(function (g) {
-      var b = make('button', 'g-chip g-genre');
-      b.type = 'button';
-      b.dataset.genre = g[0];
-      b.appendChild(document.createTextNode(g[0]));
-      b.appendChild(make('span', 'g-chip-n', g[1].toLocaleString()));
-      b.setAttribute('aria-pressed', g[0] === S.genre ? 'true' : 'false');
-      b.addEventListener('click', function () {
-        S.genre = S.genre === g[0] ? '' : g[0];
-        S.genreCh = null;
-        chipsBox.querySelectorAll('.g-genre').forEach(function (n) {
-          n.setAttribute('aria-pressed', n.dataset.genre === S.genre ? 'true' : 'false');
-        });
-        loadGenre();
-      });
-      chipsBox.appendChild(b);
+      var o = make('option', '', g[0] + ' (' + g[1].toLocaleString() + ')');
+      o.value = g[0];
+      sel.appendChild(o);
     });
+    sel.value = S.genre;
+    sel.addEventListener('change', function () {
+      S.genre = sel.value;
+      S.genreCh = null;
+      loadGenre();
+    });
+    genreBox.appendChild(label);
+    genreBox.appendChild(sel);
+    if (window.EPG_PICK) window.EPG_PICK(sel);
   }
 
   function buildChips(groups, genres) {
@@ -398,14 +405,14 @@
       b.setAttribute('aria-pressed', g[0] === S.group ? 'true' : 'false');
       b.addEventListener('click', function () {
         S.group = S.group === g[0] ? '' : g[0];
-        chipsBox.querySelectorAll('.g-chip:not(.g-genre)').forEach(function (n, k) {
+        chipsBox.querySelectorAll('.g-chip').forEach(function (n, k) {
           n.setAttribute('aria-pressed', all[k][0] === S.group ? 'true' : 'false');
         });
         applyFilter();
       });
       chipsBox.appendChild(b);
     });
-    buildGenreChips(genres || []);
+    buildGenres(genres || []);
   }
 
   // ---------- days
@@ -769,6 +776,8 @@
       S.genreCh = null;
       S.query = '';
       chipsBox.querySelectorAll('button').forEach(function (n, k) { n.setAttribute('aria-pressed', k === 0 ? 'true' : 'false'); });
+      var gs = el('g-genre');
+      if (gs) gs.value = '';
       applyFilter();
       idx = S.rows.findIndex(function (c) { return c[0] === d.ch; });
     }

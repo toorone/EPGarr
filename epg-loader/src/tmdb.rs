@@ -330,8 +330,8 @@ impl TmdbCache {
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO tmdb_cache (cache_key, norm_title, year, is_tv, found, media_type, tmdb_id,
                      name, poster_path, rating, genres, overview, language, rating_country, fetched_at, expires_at,
-                     imdb_id, imdb_checked, extra)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                     imdb_id, imdb_checked, extra, wanted_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, CAST(strftime('%s', 'now') AS INTEGER))",
             )?;
             for (k, i) in &self.pending {
                 stmt.execute(params![

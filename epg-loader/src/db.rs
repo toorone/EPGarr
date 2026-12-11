@@ -270,6 +270,17 @@ const MIGRATIONS: &[&str] = &[
     UPDATE episode_dates SET fetched_at = 0;
     ALTER TABLE guide_programmes ADD COLUMN more TEXT;
     "#,
+    // 14: when a guide last wanted each looked-up title, for the cache cleanup (the clock starts now).
+    r#"
+    ALTER TABLE tmdb_cache ADD COLUMN wanted_at INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE tvmaze_cache ADD COLUMN wanted_at INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE episode_dates ADD COLUMN wanted_at INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sportsdb_cache ADD COLUMN wanted_at INTEGER NOT NULL DEFAULT 0;
+    UPDATE tmdb_cache SET wanted_at = CAST(strftime('%s', 'now') AS INTEGER);
+    UPDATE tvmaze_cache SET wanted_at = CAST(strftime('%s', 'now') AS INTEGER);
+    UPDATE episode_dates SET wanted_at = CAST(strftime('%s', 'now') AS INTEGER);
+    UPDATE sportsdb_cache SET wanted_at = CAST(strftime('%s', 'now') AS INTEGER);
+    "#,
 ];
 
 pub fn open(data_dir: &Path) -> Result<Connection> {

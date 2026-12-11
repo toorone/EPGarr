@@ -511,8 +511,9 @@ main.wide { max-width: none; }
 }
 .g-chip-dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--gc); box-shadow: 0 0 8px var(--gc); }
 .g-chip-n { opacity: 0.6; font-variant-numeric: tabular-nums; }
-.g-chip-sep { flex: none; width: 1px; align-self: stretch; margin: 0.2rem 0.3rem; background: var(--line, rgba(255, 255, 255, 0.12)); }
-.g-genre { --gc: var(--muted); white-space: nowrap; }
+.g-genre-box { flex: none; }
+.g-genre-box .pick-btn { height: var(--ctl-h); }
+.g-break { display: none; }
 
 .g-wrap {
   position: relative; min-height: 360px;
@@ -1194,3 +1195,13 @@ input.ln-num:placeholder-shown { border-color: var(--line); border-style: dashed
 @media (prefers-color-scheme: light) { .nav-2fa.off { color: #b26a00; } .nav-2fa.on { color: #1f8a4c; } }
 @media (min-width: 761px) and (max-width: 1100px) { .nav-2fa::after { left: calc(100% + 8px); bottom: 0; } }
 @media (max-width: 760px) { .nav-2fa::after { position: fixed; left: auto; right: 0.8rem; top: 4rem; bottom: auto; } }
+@media (max-width: 900px) { .g-genre-box { order: 4; } }
+/* Not wide enough for everything on one line: the groups and the Genre drop-down get a line of their own. */
+@media (min-width: 901px) and (max-width: 1600px) {
+  .g-bar { flex-wrap: wrap; }
+  .g-bar .g-days { order: 1; }
+  .g-bar .g-tools-top { order: 2; margin-left: auto; }
+  .g-break { display: block; order: 3; flex-basis: 100%; height: 0; }
+  .g-bar .g-chips-wrap { order: 4; flex: 1 1 0; }
+  .g-genre-box { order: 5; }
+}

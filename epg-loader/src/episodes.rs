@@ -521,7 +521,7 @@ pub fn due(conn: &Connection, dir: &Path) -> bool {
 pub fn save(conn: &Connection, rows: &[(String, Dates)]) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     {
-        let mut st = tx.prepare("INSERT OR REPLACE INTO episode_dates (norm, found, dates, fetched_at) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut st = tx.prepare("INSERT OR REPLACE INTO episode_dates (norm, found, dates, fetched_at, wanted_at) VALUES (?1, ?2, ?3, ?4, CAST(strftime('%s', 'now') AS INTEGER))")?;
         for (n, d) in rows {
             st.execute(params![n, d.found, d.encode(), d.fetched_at])?;
         }

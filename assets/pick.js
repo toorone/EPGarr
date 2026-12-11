@@ -125,4 +125,6 @@
   }
   document.addEventListener('click', function () { if (openOne) openOne(false); });
   document.querySelectorAll('main select').forEach(enhance);
+  // For a <select> a page makes later (the TV Guide's genres).
+  window.EPG_PICK = enhance;
 })();

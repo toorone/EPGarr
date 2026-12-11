@@ -23,6 +23,7 @@ macro_rules! eprintln {
 }
 
 mod checks;
+mod cleanup;
 mod config;
 mod db;
 mod enrich;

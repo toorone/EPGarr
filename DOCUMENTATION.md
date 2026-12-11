@@ -188,7 +188,7 @@ TV Guide › **XML Lineup** in the menu. The guide as it was built, channel by c
 | ‹ day › | The day before and after |
 | Now | Today, at the present time (the red line) |
 | Group chips (All, Kids, News, …) | Only channels of that group |
-| Genre chips (after the group chips: Comedy, Crime, …) | Only channels with a programme of that genre on the day shown; their other programmes are greyed out. Works with a group chip and the search. The guide's 40 most common genres, the source's own included |
+| Genre drop-down (next to the group chips: All genres, Comedy (150), Crime (50), …) | Only channels with a programme of that genre on the day shown; their other programmes are greyed out. Works with a group chip and the search. The guide's 40 most common genres, the source's own included, with how many programmes have each. On screens narrower than about 1600 pixels the groups and the drop-down get a line of their own |
 | Guide name | Choose another guide. **+ Add guide…** for admins. The last one is remembered. |
 | Copy address | The guide's address for a media server |
 | Channels / Programmes | What the search box searches |
@@ -376,7 +376,7 @@ A guide whose source is `sd:<lineup id>` (e.g. `sd:USA-IL57303-X`) or `gn:<file 
 
 What it has: title, episode title, description, **cast and crew** (`<credits>`: director, actors with their characters, writers, producers, hosts, guests), genres plus Movie, Series or Sports, the date (the year of a film, the original air date of an episode), **season/episode numbers** (`xmltv_ns`, first, so media servers and the TV Guide use them) and `dd_progid`, New, Live, Premiere and Repeat (with the original air date in `<previously-shown>`), HD or 4K, subtitles, US TV and film ratings, and the show's or film's **artwork** (`<icon>`). Channel ids are call-sign style (`WGNTV.us`), with the channel number and the station's logo.
 
-**Artwork.** Schedules Direct's pictures need your account to download, so media servers cannot fetch them themselves. EPGarr downloads one picture per show or film (a landscape picture for shows, a poster for films) into `data/sdart` and links it in the guide as `<address>/sdart/<file>`, which media servers can open without a login. `<address>` is **EPGarr's address for media servers** (Settings › Advanced › Address), or, when that is empty, the address you last opened EPGarr's pages at as an admin; until there is one the guide is built without artwork. Schedules Direct guides keep their own artwork, age ratings and descriptions even with **Look up every programme…** on: TMDB, TVmaze and TheSportsDB only fill in what Schedules Direct has not sent. Pictures are kept and used again: a build downloads at most 300 new ones, because Schedules Direct limits picture downloads a day (when the limit is reached the rest come with a later build).
+**Artwork.** Schedules Direct's pictures need your account to download, so media servers cannot fetch them themselves. EPGarr downloads one picture per show or film (a landscape picture for shows, a poster for films) into `data/sdart` and links it in the guide as `<address>/sdart/<file>`, which media servers can open without a login. `<address>` is **EPGarr's address for media servers** (Settings › Advanced › Address), or, when that is empty, the address you last opened EPGarr's pages at as an admin; until there is one the guide is built without artwork. Schedules Direct guides keep their own artwork, age ratings and descriptions even with **Look up every programme…** on: TMDB, TVmaze and TheSportsDB only fill in what Schedules Direct has not sent. Pictures are kept and used again: a build downloads at most 300 new ones, because Schedules Direct limits picture downloads a day (when the limit is reached the rest come with a later build). Pictures no guide has used for 30 days are removed by the [cache cleanup](#14-background-lookups).
 
 A Gracenote-ID guide needs a Schedules Direct account too: Schedules Direct is where the programmes for those ids come from.
 
@@ -522,7 +522,7 @@ Each programme gets one main category, unless it already has it: **Movie, Series
 
 Titles that nothing gives a group are looked up on TVmaze (in the build, then in the background lookups), also when the source already has a poster and a rating. News, Weather, Sports and filler such as "Paid Programming" are never looked up. A build's details show how many groups came from TVmaze.
 
-**Genres.** Next to the main group, a programme gets its match's genres as more `<category>` elements: TMDB's (Action, Comedy, Crime, Drama, Thriller, …; for series also "Sci-Fi & Fantasy", "Action & Adventure" and the like, as TMDB names them), and for series TVmaze's (also Medical, Legal, Espionage, Travel, Food, …). Genres the source already has and the main group are not added again. The names are in the **Language** set above, from TMDB's genre lists (fetched with a TMDB key, once a month); TVmaze's genres that TMDB also has get the same names, the others stay in English. Without a key, or until the lists are fetched, the names are English. Media servers show these as the programme's genres; the TV Guide shows them in a programme's details and as genre chips. Turn it off with **Add genres from the lookups** in Settings › Artwork & info. A build's details show how many were added.
+**Genres.** Next to the main group, a programme gets its match's genres as more `<category>` elements: TMDB's (Action, Comedy, Crime, Drama, Thriller, …; for series also "Sci-Fi & Fantasy", "Action & Adventure" and the like, as TMDB names them), and for series TVmaze's (also Medical, Legal, Espionage, Travel, Food, …). Genres the source already has and the main group are not added again, and a programme gets **at most 3** (TMDB's first, in TMDB's order). The names are in the **Language** set above, from TMDB's genre lists (fetched with a TMDB key, once a month); TVmaze's genres that TMDB also has get the same names, the others stay in English. Without a key, or until the lists are fetched, the names are English. Media servers show these as the programme's genres; the TV Guide shows them in a programme's details and in its Genre drop-down. Turn it off with **Add genres from the lookups** in Settings › Artwork & info. A build's details show how many were added.
 
 Weather comes from the source's categories ("Weather", "Forecast", "Meteorology") and from title words such as weather, forecast, AccuWeather, WeatherNation and "storm tracker". TVmaze has no weather type, so it only helps for news shows named like a forecast.
 
@@ -562,6 +562,16 @@ They look up everything the builds left, without a time limit, and save as they 
 - If the site cannot be reached or keeps refusing, it is left alone for half an hour.
 - Without a TMDB key only TheSportsDB and the episode dates are looked up in the background; TVmaze shows are then only looked up during builds.
 - With **Keep looking up …** off in Settings, they run only when you press Start.
+
+**Cache cleanup.** Once a day, after a run of the background lookups, EPGarr removes what no guide has wanted for **30 days**:
+
+| What | Removed when |
+|---|---|
+| TMDB titles, TVmaze shows, episode lists, TheSportsDB matches | No guide's last build asked for the title (or match) for 30 days. Guides that are off count: their titles stay. A deleted guide's titles start counting when it is deleted. |
+| Schedules Direct pictures (`data/sdart`) | No guide links to the picture, and no build has used it for 30 days |
+| IMDb ratings | Only with **Add IMDb star ratings** off. While it is on, the ratings are IMDb's whole file, replaced every day, so nothing is left over in them |
+
+Always kept: the matches you made with **Identify** (and what TMDB and TVmaze saved for those titles), your channel logos and groups (Overrides), and your settings. A title removed and wanted again later is simply looked up again. The Activity **Log** shows each cleanup: "Cache cleanup: removed 12 TMDB titles, 3 TVmaze shows, …", then up to 10 names per kind. The database file does not shrink by itself; the space is reused for new entries.
 
 ## 15. Users and logging in
 
@@ -702,6 +712,7 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 | Kept: TheSportsDB | found 3 days, not found 14 |
 | Logo lists | tv-logos 7 days, iptv-org 1 day |
 | IMDb ratings file | 1 day |
+| Cache cleanup | once a day; removes what no guide wanted for 30 days |
 | Public guide lists | 12 hours |
 | Channel logo | 2 MB, 32 to 4096 pixels, stored at up to 512 |
 | Daily backups | 5 (1 to 30), others 30 |

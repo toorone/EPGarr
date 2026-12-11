@@ -45,6 +45,8 @@ const TMDB_EN: &[(u64, &str)] = &[
 
 /// Ask TMDB for the names again after this long.
 pub const REFRESH: i64 = 30 * 86_400;
+/// At most this many genres are added to a programme (TMDB's first, they come most telling first).
+pub const MAX_PER_PROGRAMME: usize = 3;
 
 /// TVmaze genre -> the TMDB genre with the same meaning, so it gets the same (translated) name.
 pub fn tvmaze_to_tmdb(genre: &str) -> Option<u64> {
@@ -109,7 +111,7 @@ impl Names {
         let mut push = |name: &str| {
             let name = name.trim();
             let taken = |x: &str| x.trim().eq_ignore_ascii_case(name);
-            if !name.is_empty() && !existing.iter().any(|c| taken(c)) && !group.is_some_and(taken) && !out.iter().any(|c| taken(c)) {
+            if out.len() < MAX_PER_PROGRAMME && !name.is_empty() && !existing.iter().any(|c| taken(c)) && !group.is_some_and(taken) && !out.iter().any(|c| taken(c)) {
                 out.push(name.to_string());
             }
         };
@@ -168,6 +170,8 @@ mod tests {
         assert_eq!(n.for_programme(Some(&info(&[18, 99, 36])), None, &src, Some("Documentary")), vec!["History"]);
         // Nothing found, nothing added.
         assert!(n.for_programme(Some(&TmdbInfo::default()), Some(&Show::default()), &none, None).is_empty());
+        // At most three.
+        assert_eq!(n.for_programme(Some(&info(&[28, 12, 878, 53])), Some(&show(&["Drama"])), &none, None), vec!["Action", "Adventure", "Science Fiction"]);
     }
 
     #[test]
