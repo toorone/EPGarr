@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use crate::groups::normalize_words;
 use crate::timeutil;
+#[cfg(test)]
 use crate::xmltv::{TAG_LIVE, TAG_NEW, TAG_PREMIERE, TAG_REPEAT};
 
 /// The schedule's days are US days: a day starts at midnight Eastern (UTC-5; an hour off in
@@ -34,10 +35,48 @@ const GAP: Duration = Duration::from_millis(600);
 /// network's own time zone and the next one; further west it is usually shown later).
 pub const LIVE_NEAR: i64 = 90 * 60;
 
-/// The two lists per day: the guide's country (TVmaze's code: "US", "GB", …) and streaming.
-fn kinds(country: &str) -> [(String, String); 2] {
-    let cc = country_code(country);
-    [(cc.to_ascii_lowercase(), format!("/schedule?country={cc}&date=")), ("web".into(), "/schedule/web?date=".into())]
+/// The lists per day: one per country (TVmaze's code: "US", "GB", …) and streaming.
+fn kinds(countries: &[String]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = countries
+        .iter()
+        .map(|c| country_code(c))
+        .map(|cc| (cc.to_ascii_lowercase(), format!("/schedule?country={cc}&date=")))
+        .collect();
+    out.dedup();
+    out.push(("web".into(), "/schedule/web?date=".into()));
+    out
+}
+
+/// Countries with at most this many schedules per guide; a country needs this share of the channels.
+pub const MAX_COUNTRIES: usize = 8;
+const MIN_SHARE: f64 = 0.01;
+
+/// The countries a guide's channels are in, from their ids ("bbcone.uk", "WGNTV.us"), most
+/// channels first, plus the guide's own country setting. Countries with only a few channels
+/// (under 1%, or under 5 channels) are left out.
+pub fn countries_of<'a>(channel_ids: impl IntoIterator<Item = &'a str>, own: &str) -> Vec<String> {
+    let mut count: HashMap<String, usize> = HashMap::new();
+    let mut total = 0usize;
+    for id in channel_ids {
+        total += 1;
+        if let Some((_, cc)) = id.rsplit_once('.') {
+            if cc.len() == 2 && cc.chars().all(|c| c.is_ascii_alphabetic()) {
+                *count.entry(country_code(cc)).or_default() += 1;
+            }
+        }
+    }
+    let mut v: Vec<(String, usize)> = count.into_iter().filter(|(_, n)| *n >= 5 && *n as f64 >= total as f64 * MIN_SHARE).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut out = vec![country_code(own)];
+    for (cc, _) in v {
+        if out.len() >= MAX_COUNTRIES {
+            break;
+        }
+        if !out.contains(&cc) {
+            out.push(cc);
+        }
+    }
+    out
 }
 
 /// The guide's country setting ("us", "uk") as TVmaze writes it ("US", "GB").
@@ -69,6 +108,17 @@ struct Slot {
     live: bool,
 }
 
+/// A scheduled first airing near a programme.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Found {
+    /// How long after the scheduled airtime the programme starts (negative: before).
+    pub after: i64,
+    /// A season's first episode (not news, sports or seasons that are years).
+    pub premiere: bool,
+    /// Shown live at its airtime (sports, daily and morning news).
+    pub live: bool,
+}
+
 /// The schedules of the guide's days, by normalised show name.
 #[derive(Default)]
 pub struct Schedule {
@@ -78,16 +128,19 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    pub fn load(conn: &Connection, days: &BTreeSet<i64>, country: &str) -> Result<Schedule> {
+    pub fn load(conn: &Connection, days: &BTreeSet<i64>, countries: &[String]) -> Result<Schedule> {
         let mut s = Schedule::default();
-        let mut st = conn.prepare("SELECT day, shows FROM tvmaze_schedule WHERE day = ?1 AND kind IN (?2, 'web')")?;
-        let cc = country_code(country).to_ascii_lowercase();
+        let kinds: Vec<String> = kinds(countries).into_iter().map(|(k, _)| k).collect();
+        let mut st = conn.prepare("SELECT kind, shows FROM tvmaze_schedule WHERE day = ?1")?;
         for &day in days {
-            let rows = st.query_map(params![day_name(day), cc], |r| r.get::<_, String>(1))?;
+            let rows = st.query_map(params![day_name(day)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             let mut any = false;
-            for text in rows {
-                s.add_lines(&text?);
-                any = true;
+            for row in rows {
+                let (kind, text) = row?;
+                if kinds.contains(&kind) {
+                    s.add_lines(&text);
+                    any = true;
+                }
             }
             if any {
                 s.days.insert(day);
@@ -117,20 +170,35 @@ impl Schedule {
         s
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.shows.is_empty()
     }
 
     /// Is this series in the schedule at all (on any of the days)?
-    #[cfg(test)]
     pub fn knows(&self, norm: &str) -> bool {
         self.shows.contains_key(norm)
+    }
+
+    /// The scheduled first airing of `norm` nearest to `start`, within a day; None when there is
+    /// none or that day's schedule is not here.
+    pub fn find(&self, norm: &str, start: i64) -> Option<Found> {
+        if !self.days.contains(&day_of(start)) && !self.days.contains(&day_of(start - NEAR)) {
+            return None;
+        }
+        let s = self.shows.get(norm)?.iter().filter(|s| (start - s.at).abs() < 86_400).min_by_key(|s| (s.at - start).abs())?;
+        Some(Found {
+            after: start - s.at,
+            premiere: s.number == 1 && !s.live && s.season < crate::episodes::YEAR_SEASON,
+            live: s.live,
+        })
     }
 
     /// The tags for an airing of `norm` at `start`: NEW near a scheduled airtime (PREMIERE too
     /// for a season's first episode, LIVE too for news and sports right at it), REPEAT for another
     /// airing of a series known here or elsewhere (`known`), else none. Only for days whose
     /// schedule is here.
+    #[cfg(test)]
     pub fn tags(&self, norm: &str, start: i64, known: bool) -> u8 {
         if !self.days.contains(&day_of(start)) && !self.days.contains(&day_of(start - NEAR)) {
             return 0;
@@ -197,6 +265,8 @@ fn is_live(show: Option<&Value>, airtime: Option<&str>) -> bool {
 pub fn note_days(days: &mut BTreeSet<i64>, t: i64) {
     days.insert(day_of(t));
     days.insert(day_of(t - NEAR));
+    // Countries east of New York start their day earlier.
+    days.insert(day_of(t + NEAR));
 }
 
 /// The noted days worth fetching: from `DAYS_BACK` days ago to `DAYS_AHEAD` days ahead.
@@ -207,7 +277,7 @@ pub fn days_to_fetch(days: &BTreeSet<i64>, now: i64) -> BTreeSet<i64> {
 
 /// Fetch the days that are missing or due again. Returns how many lists were fetched. Several
 /// guides build at once: one fetches, the others wait and then find them saved.
-pub async fn refresh(conn: &Connection, client: &reqwest::Client, base: &str, country: &str, days: &BTreeSet<i64>, now: i64) -> Result<usize> {
+pub async fn refresh(conn: &Connection, client: &reqwest::Client, base: &str, countries: &[String], days: &BTreeSet<i64>, now: i64) -> Result<usize> {
     static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = ONE_AT_A_TIME.lock().await;
     let today = day_of(now);
@@ -223,7 +293,7 @@ pub async fn refresh(conn: &Connection, client: &reqwest::Client, base: &str, co
     let mut first = true;
     for &day in days {
         let name = day_name(day);
-        for (kind, path) in kinds(country) {
+        for (kind, path) in kinds(countries) {
             let due = match have.get(&(name.clone(), kind.clone())) {
                 None => true,
                 // A day that is over does not change any more once it was fetched after it ended.
@@ -288,6 +358,8 @@ mod tests {
         note_days(&mut noted, t + 3 * 3600);
         let days = days_to_fetch(&noted, t);
         assert_eq!(days.iter().map(|d| day_name(*d)).collect::<Vec<_>>(), vec!["2026-12-10", "2026-12-11"], "the far future is left out");
+        let ids = ["a.uk", "b.uk", "c.uk", "d.uk", "e.uk", "f.us", "g.ca", "h", "i.uk"];
+        assert_eq!(countries_of(ids, "us"), vec!["US", "GB"], "few Canadian channels: left out");
     }
 
     #[test]
@@ -340,7 +412,7 @@ mod tests {
             [lines_from(&json!([{"airstamp": "2026-12-12T01:00:00+00:00", "season": 3, "number": 7, "show": {"name": "The Rookie"}}]))],
         )
         .unwrap();
-        let s = Schedule::load(&conn, &BTreeSet::from([day, day + 1]), "us").unwrap();
+        let s = Schedule::load(&conn, &BTreeSet::from([day, day + 1]), &["us".to_string()]).unwrap();
         assert!(s.knows(&normalize_words("The Rookie")));
         assert!(s.days.contains(&day) && !s.days.contains(&(day + 1)));
         assert_eq!(base_of("https://api.tvmaze.com/singlesearch/shows"), "https://api.tvmaze.com");

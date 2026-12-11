@@ -175,6 +175,21 @@ const FILLER_TITLES: &[&str] = &[
     "tbc",
 ];
 
+/// A match airing this long after its first airing in the guide is still that one (other channels).
+const MATCH_LIVE_WINDOW: i64 = 3600;
+/// A news title on a channel this many times a day is rolling news: LIVE each time.
+const ROLLING_NEWS: u32 = 6;
+/// A film is a PREMIERE for this many days from its release.
+const FILM_PREMIERE_DAYS: i64 = 30;
+
+/// Key for the first airing of a title on a channel on a (US) day.
+fn channel_day_key(channel: &str, norm: &str, start: i64) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (channel, norm, schedule::day_of(start)).hash(&mut h);
+    h.finish()
+}
+
 fn is_filler(title: &str) -> bool {
     let n = groups::normalize_words(title);
     FILLER_TITLES.contains(&n.as_str()) || n.starts_with("paid programming") || n.starts_with("infomercial")
@@ -299,6 +314,11 @@ struct Status {
     /// HD or 4K from the channel's name.
     #[serde(default)]
     tags_hd: usize,
+    /// Programmes in the guide, and how many have LIVE, NEW, REPEAT or PREMIERE (theirs or added).
+    #[serde(default)]
+    programmes_planned: usize,
+    #[serde(default)]
+    programmes_tagged: usize,
     tvmaze_lookups: usize,
     /// Series left for the background lookups because the TVmaze time budget ran out.
     tvmaze_deferred: usize,
@@ -1063,6 +1083,8 @@ struct Added {
     tags_live: usize,
     tags_schedule: usize,
     tags_hd: usize,
+    programmes: usize,
+    tagged: usize,
     descs_tvmaze: usize,
     /// From matches made by hand.
     hand_posters: usize,
@@ -1086,6 +1108,10 @@ struct Planner<'a> {
     sched: &'a schedule::Schedule,
     /// HD / 4K from the channel's name ("BBC One HD"), by channel id.
     quality: &'a HashMap<String, u8>,
+    /// The first airing of each title on each channel each day (`channel_day_key`).
+    first_on_channel: &'a HashMap<u64, (i64, u32)>,
+    /// The first airing in the guide of each title like a match ("A vs B", "Live: …").
+    match_first: &'a HashMap<String, i64>,
     /// Genre names, when genres are added.
     genres: Option<&'a genres::Names>,
     /// Which details to fill in.
@@ -1190,16 +1216,6 @@ impl Planner<'_> {
                 a.posters_sportsdb += 1;
             }
         }
-        // Tags the source does not give: NEW, REPEAT and PREMIERE from the episode's first
-        // airing, LIVE for a match at its kick-off.
-        plan.tags = episodes::tags_of(p, ep.as_ref(), needs.start);
-        if p.tags & (xmltv::TAG_LIVE | xmltv::TAG_REPEAT) == 0 {
-            if let (Some(q), Some(start)) = (needs.sports.as_deref(), needs.start) {
-                if self.sdb.live(q, start, timeutil::parse_xmltv_time(&p.stop)) {
-                    plan.tags |= xmltv::TAG_LIVE;
-                }
-            }
-        }
         // What replaces the source's own: everything planned where the source had it.
         plan.replace_icon = p.has_icon && plan.icon.is_some();
         plan.replace_rating = p.has_rating && plan.rating.is_some();
@@ -1238,33 +1254,23 @@ impl Planner<'_> {
         }
         // TVmaze's show for a series (never for a film TMDB matched).
         let film = info.is_some_and(|i| i.found && i.media_type == "movie");
-        // No episode to tell NEW from REPEAT: TVmaze's daily schedule. NEW near the airtime of a
-        // scheduled episode; REPEAT for other airings of a series TVmaze knows, but not for news,
-        // sports or weather (live, whatever the schedule says) nor films.
-        if ep.is_none() && plan.tags == 0 && p.tags & episodes::AIRING_TAGS == 0 && !film && group.as_deref() != Some("Movie") && !self.sched.is_empty() {
-            if let (Some(start), Some(title)) = (needs.start, p.title.as_deref()) {
-                let norm = groups::normalize_words(title);
-                let mut t = self.sched.tags(&norm, start, self.eps.knows(&norm));
-                if matches!(group.as_deref(), Some("News" | "Sports" | "Weather")) {
-                    t &= !xmltv::TAG_REPEAT;
-                }
-                if t != 0 {
-                    plan.tags = t;
-                    a.tags_schedule += 1;
+        // Tags the source does not give (see `airing_tags`), and HD or 4K from the channel's name.
+        let filler = p.title.as_deref().is_some_and(is_filler);
+        if !filler {
+            let (t, from_schedule) = self.airing_tags(p, &needs, ep.as_ref(), info, film, group.as_deref());
+            let a = &mut self.added;
+            plan.tags = t;
+            a.tags_schedule += from_schedule as usize;
+            if p.tags & (xmltv::TAG_HD | xmltv::TAG_UHD) == 0 {
+                if let Some(&q) = self.quality.get(&p.channel) {
+                    plan.tags |= q;
+                    a.tags_hd += 1;
                 }
             }
         }
-        // LIVE written in the title ("Live: College Basketball", "… (Live)").
-        if p.tags & (xmltv::TAG_LIVE | xmltv::TAG_REPEAT) == 0 && plan.tags & xmltv::TAG_REPEAT == 0 && p.title.as_deref().is_some_and(xmltv::live_in_title) {
-            plan.tags |= xmltv::TAG_LIVE;
-        }
-        // HD or 4K from the channel's name, where the source has no <video> quality.
-        if p.tags & (xmltv::TAG_HD | xmltv::TAG_UHD) == 0 {
-            if let Some(&q) = self.quality.get(&p.channel) {
-                plan.tags |= q;
-                a.tags_hd += 1;
-            }
-        }
+        let a = &mut self.added;
+        a.programmes += 1;
+        a.tagged += ((p.tags | plan.tags) & episodes::AIRING_TAGS != 0) as usize;
         a.tags_new += (plan.tags & xmltv::TAG_NEW != 0) as usize;
         a.tags_repeat += (plan.tags & xmltv::TAG_REPEAT != 0) as usize;
         a.tags_premiere += (plan.tags & xmltv::TAG_PREMIERE != 0) as usize;
@@ -1277,6 +1283,93 @@ impl Planner<'_> {
         }
         self.add_details(p, &mut plan, info, tv_show, ep.as_ref());
         (plan, group, needs.start)
+    }
+
+    /// LIVE, NEW, REPEAT and PREMIERE for a programme whose source has none of them, and whether
+    /// TVmaze's daily schedule decided them. In this order:
+    /// - the episode is known (number, episode title or description): its first airing decides;
+    /// - News: at the scheduled airtime LIVE (daily and morning news; NEW for taped magazines),
+    ///   later or earlier the same day REPEAT; not on the schedule: the first airing of the title
+    ///   on the channel that day is LIVE, later ones REPEAT;
+    /// - Sports: a match on TheSportsDB at its kick-off, or a title like a match ("A vs B",
+    ///   "Live: …") at its first airing in the guide (within an hour) is LIVE, later airings REPEAT;
+    ///   other sports shows NEW (and LIVE) at their scheduled airtime;
+    /// - films: PREMIERE within 30 days of TMDB's release date;
+    /// - other series: NEW near a scheduled airtime (PREMIERE for a season's first episode, LIVE
+    ///   for live shows), else REPEAT when TMDB or TVmaze know it as a series;
+    /// - "Live: …" in any other title: LIVE.
+    fn airing_tags(
+        &self,
+        p: &xmltv::ProgInfo,
+        needs: &Needs,
+        ep: Option<&episodes::Episode>,
+        info: Option<&TmdbInfo>,
+        film: bool,
+        group: Option<&str>,
+    ) -> (u8, bool) {
+        use xmltv::{TAG_LIVE, TAG_NEW, TAG_PREMIERE, TAG_REPEAT};
+        if p.tags & episodes::AIRING_TAGS != 0 {
+            return (0, false);
+        }
+        let (Some(start), Some(title)) = (needs.start, p.title.as_deref()) else { return (0, false) };
+        if ep.is_some() {
+            return (episodes::tags_of(p, ep, Some(start)), false);
+        }
+        let norm = groups::normalize_words(title);
+        let found = self.sched.find(&norm, start);
+        let near = found.filter(|f| f.after.abs() <= schedule::NEAR);
+        let scheduled = |f: schedule::Found| {
+            let mut t = TAG_NEW;
+            if f.premiere {
+                t |= TAG_PREMIERE;
+            }
+            if f.live && f.after.abs() <= schedule::LIVE_NEAR {
+                t |= TAG_LIVE;
+            }
+            t
+        };
+        let says_live = xmltv::live_in_title(title);
+        match group {
+            Some("News") => {
+                if let Some(f) = found {
+                    return (if f.after.abs() <= schedule::NEAR { scheduled(f) } else { TAG_REPEAT }, true);
+                }
+                // Rolling news (the same title most of the day, as on BBC News or CNN) is live each time.
+                let (first, times) = self.first_on_channel.get(&channel_day_key(&p.channel, &norm, start)).copied().unwrap_or((start, 1));
+                (if start <= first || times >= ROLLING_NEWS { TAG_LIVE } else { TAG_REPEAT }, false)
+            }
+            Some("Sports") => {
+                if needs.sports.as_deref().is_some_and(|q| self.sdb.live(q, start, timeutil::parse_xmltv_time(&p.stop))) {
+                    return (TAG_LIVE, false);
+                }
+                if says_live || sportsdb::event_query(title).is_some() {
+                    let first = self.match_first.get(&norm).copied().unwrap_or(start);
+                    return (if start - first <= MATCH_LIVE_WINDOW { TAG_LIVE } else { TAG_REPEAT }, false);
+                }
+                near.map_or((0, false), |f| (scheduled(f), true))
+            }
+            Some("Weather") => (0, false),
+            _ if film || group == Some("Movie") => {
+                let released = info.filter(|i| i.media_type == "movie").and_then(|i| i.extra.released_at());
+                (if released.is_some_and(|r| start >= r && start - r <= FILM_PREMIERE_DAYS * 86_400) { TAG_PREMIERE } else { 0 }, false)
+            }
+            _ => {
+                if let Some(f) = near {
+                    return (scheduled(f), true);
+                }
+                let known = self.sched.knows(&norm)
+                    || self.eps.knows(&norm)
+                    || info.is_some_and(|i| i.media_type == "tv")
+                    || needs.key.as_ref().is_some_and(|k| self.tvm.get(&k.norm).is_some_and(|s| s.found) || self.tvm.group_show(k).is_some());
+                if known {
+                    (TAG_REPEAT, found.is_some())
+                } else if says_live {
+                    (TAG_LIVE, false)
+                } else {
+                    (0, false)
+                }
+            }
+        }
     }
 
     /// What a TV provider shows besides the poster, each only where the source has none:
@@ -1519,6 +1612,9 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     let mut desc_series: HashMap<String, (String, i64)> = HashMap::new();
     // The days the programmes air on, for TVmaze's daily schedules.
     let mut sched_days: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+    // For LIVE / REPEAT of news and matches: first airings by channel and day, and in the guide.
+    let mut first_on_channel: HashMap<u64, (i64, u32)> = HashMap::new();
+    let mut match_first: HashMap<String, i64> = HashMap::new();
     // Earliest start per lookup key, so the soonest-airing titles go first.
     let mut first_start: HashMap<String, i64> = HashMap::new();
     let mut skipped_titles: HashSet<String> = HashSet::new();
@@ -1543,6 +1639,16 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         let at = n.start.unwrap_or(i64::MAX);
         if let Some(s) = n.start {
             schedule::note_days(&mut sched_days, s);
+            if let Some(t) = p.title.as_deref() {
+                let norm = groups::normalize_words(t);
+                first_on_channel
+                    .entry(channel_day_key(&p.channel, &norm, s))
+                    .and_modify(|e: &mut (i64, u32)| *e = (e.0.min(s), e.1 + 1))
+                    .or_insert((s, 1));
+                if xmltv::live_in_title(t) || sportsdb::event_query(t).is_some() {
+                    match_first.entry(norm).and_modify(|e: &mut i64| *e = (*e).min(s)).or_insert(s);
+                }
+            }
         }
         match episodes::wants(&p) {
             // Known only by its description: wanted once the lookups say it is a TV show.
@@ -1905,14 +2011,15 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     // TVmaze's daily schedules: NEW / REPEAT for programmes whose episode cannot be told.
     let sched = if cfg.tvmaze {
         let days = schedule::days_to_fetch(&sched_days, timeutil::now_unix());
+        let countries = schedule::countries_of(channels.iter().map(|c| c.id.as_str()), &cfg.logo_country);
         if !opts.no_tmdb && !days.is_empty() {
-            match schedule::refresh(conn, &client, schedule::base_of(&cfg.tvmaze_url), &cfg.logo_country, &days, timeutil::now_unix()).await {
+            match schedule::refresh(conn, &client, schedule::base_of(&cfg.tvmaze_url), &countries, &days, timeutil::now_unix()).await {
                 Ok(0) => {}
                 Ok(n) => println!("TVmaze schedule: {n} daily lists fetched"),
                 Err(e) => warnings.push(format!("TVmaze schedule: {e:#} (what was fetched before is used)")),
             }
         }
-        schedule::Schedule::load(conn, &days, &cfg.logo_country)?
+        schedule::Schedule::load(conn, &days, &countries)?
     } else {
         schedule::Schedule::default()
     };
@@ -1935,6 +2042,8 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
 
     // 5. Plan the additions and write, one programme at a time
     let mut planner = Planner {
+        first_on_channel: &first_on_channel,
+        match_first: &match_first,
         choose: &choose,
         cache: &cache,
         tvm: &tvm,
@@ -2009,6 +2118,9 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     if !a.details.is_empty() {
         println!("Added details: {}", a.details.iter().map(|(k, v)| format!("{v} {k}")).collect::<Vec<_>>().join(", "));
     }
+    if a.programmes > 0 {
+        println!("Tagged: {} of {} programmes ({:.1}%) have LIVE, NEW, REPEAT or PREMIERE", a.tagged, a.programmes, a.tagged as f64 * 100.0 / a.programmes as f64);
+    }
     if a.tags_new + a.tags_repeat + a.tags_live + a.tags_hd > 0 {
         println!(
             "Added tags: {} NEW, {} REPEAT, {} PREMIERE, {} LIVE, {} HD/4K ({} from TVmaze's daily schedule)",
@@ -2057,6 +2169,8 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         tags_live: a.tags_live,
         tags_schedule: a.tags_schedule,
         tags_hd: a.tags_hd,
+        programmes_planned: a.programmes,
+        programmes_tagged: a.tagged,
         tvmaze_lookups,
         tvmaze_deferred,
         posters_from_sportsdb: a.posters_sportsdb,
@@ -2133,6 +2247,7 @@ mod tests {
         let imdb = HashMap::new();
         let sched = schedule::Schedule::default();
         let quality = HashMap::new();
+        let (first_on_channel, match_first) = (HashMap::new(), HashMap::new());
         let mut planner = Planner {
             choose: &choose,
             cache: &cache,
@@ -2141,6 +2256,8 @@ mod tests {
             eps: &eps,
             sched: &sched,
             quality: &quality,
+            first_on_channel: &first_on_channel,
+            match_first: &match_first,
             genres: None,
             details: config::Details::default(),
             imdb: &imdb,
@@ -2214,6 +2331,7 @@ mod tests {
             [day],
         );
         let quality = HashMap::new();
+        let (first_on_channel, match_first) = (HashMap::new(), HashMap::new());
         let mut planner = Planner {
             choose: &choose,
             cache: &cache,
@@ -2222,6 +2340,8 @@ mod tests {
             eps: &eps,
             sched: &sched,
             quality: &quality,
+            first_on_channel: &first_on_channel,
+            match_first: &match_first,
             genres: None,
             details: config::Details::default(),
             imdb: &imdb,
@@ -2243,13 +2363,78 @@ mod tests {
         assert_eq!(tags(&mut planner, prog("Unknown Thing", "20240101200000 +0000", None)), 0, "not a known series");
         // The episode match wins: Pilot is from 2008, so this airing is a repeat, airtime or not.
         assert_eq!(tags(&mut planner, prog("The Show", "20240101200000 +0000", Some("Pilot"))), xmltv::TAG_REPEAT);
-        // Days without their schedule: nothing.
-        assert_eq!(tags(&mut planner, prog("The Show", "20240105200000 +0000", None)), 0);
+        // Days without their schedule: a known series is a REPEAT.
+        assert_eq!(tags(&mut planner, prog("The Show", "20240105200000 +0000", None)), xmltv::TAG_REPEAT);
         // The source's own tags stay.
         let own = xmltv::ProgInfo { tags: xmltv::TAG_LIVE, ..prog("The Show", "20240101120000 +0000", None) };
         assert_eq!(tags(&mut planner, own), 0);
         assert_eq!(planner.added.tags_schedule, 4);
-        assert_eq!((planner.added.tags_new, planner.added.tags_repeat), (3, 2));
+        assert_eq!((planner.added.tags_new, planner.added.tags_repeat), (3, 3));
+        assert_eq!((planner.added.programmes, planner.added.tagged), (8, 7), "the share tagged");
+    }
+
+    #[test]
+    fn news_matches_films_and_filler() {
+        let conn = db::open_memory();
+        let mut cache = TmdbCache::load_for(&conn, "en-US", "US", &HashMap::new()).unwrap();
+        let start = timeutil::parse_xmltv_time("20240110200000 +0000").unwrap();
+        let film_key = tmdb::make_key("New Film", None, false).unwrap();
+        let extra = tmdb::Extra { v: tmdb::EXTRA_VERSION, released: Some("2024-01-01".into()), ..Default::default() };
+        cache.insert(film_key, TmdbInfo { found: true, media_type: "movie".into(), id: 9, imdb_checked: true, extra, ..Default::default() });
+        let old_key = tmdb::make_key("Old Film", None, false).unwrap();
+        let extra = tmdb::Extra { v: tmdb::EXTRA_VERSION, released: Some("1999-05-01".into()), ..Default::default() };
+        cache.insert(old_key, TmdbInfo { found: true, media_type: "movie".into(), id: 8, imdb_checked: true, extra, ..Default::default() });
+        let tv_key = tmdb::make_key("Known Drama", None, false).unwrap();
+        cache.insert(tv_key, TmdbInfo { found: true, media_type: "tv".into(), id: 7, imdb_checked: true, extra: tmdb::Extra { v: tmdb::EXTRA_VERSION, ..Default::default() }, ..Default::default() });
+        let eps = episodes::Cache::load_for(&conn, &[]).unwrap();
+        let (tvm, sdb) = (tvmaze::Cache::load(&conn).unwrap(), sportsdb::Cache::load(&conn).unwrap());
+        let (overrides, rules, manual) = (ChannelsFile::default(), groups::Rules::default(), HashSet::new());
+        let choose = Chooser { overrides: &overrides, rules: &rules, manual_titles: &manual, horizon: None, sportsdb: false, replace: false };
+        let imdb = HashMap::new();
+        let sched = schedule::Schedule::default();
+        let quality = HashMap::from([("A".to_string(), xmltv::TAG_HD)]);
+        // The guide's first airings: the news on channel A at 20:00, the match at 20:00.
+        let news = groups::normalize_words("Evening Report");
+        let first_on_channel = HashMap::from([(channel_day_key("A", &news, start), (start, 2)), (channel_day_key("A", "rolling", start), (start, 8))]);
+        let match_first = HashMap::from([(groups::normalize_words("Leeds v Fulham"), start)]);
+        let mut planner = Planner {
+            first_on_channel: &first_on_channel,
+            match_first: &match_first,
+            choose: &choose,
+            cache: &cache,
+            tvm: &tvm,
+            sdb: &sdb,
+            eps: &eps,
+            sched: &sched,
+            quality: &quality,
+            genres: None,
+            details: config::Details::default(),
+            imdb: &imdb,
+            imdb_min_votes: 0,
+            added: Added::default(),
+        };
+        let at = |h: i64| format!("2024011{}{:02}0000 +0000", if h >= 4 { 1 } else { 0 }, (20 + h) % 24);
+        let prog = |title: &str, cat: &str, h: i64| xmltv::ProgInfo {
+            channel: "A".into(),
+            start: at(h),
+            title: Some(title.into()),
+            categories: if cat.is_empty() { vec![] } else { vec![cat.to_string()] },
+            ..Default::default()
+        };
+        let tags = |pl: &mut Planner, p: xmltv::ProgInfo| pl.plan(&p).0.tags & episodes::AIRING_TAGS;
+        use xmltv::{TAG_LIVE, TAG_PREMIERE, TAG_REPEAT};
+        assert_eq!(tags(&mut planner, prog("Evening Report", "News", 0)), TAG_LIVE, "news at its airtime");
+        assert_eq!(tags(&mut planner, prog("Evening Report", "News", 3)), TAG_REPEAT, "the replay that night");
+        assert_eq!(tags(&mut planner, prog("Rolling", "News", 3)), TAG_LIVE, "rolling news is live all day");
+        assert_eq!(tags(&mut planner, prog("Leeds v Fulham", "Sports", 0)), TAG_LIVE, "a match at its airtime");
+        assert_eq!(tags(&mut planner, prog("Leeds v Fulham", "Sports", 5)), TAG_REPEAT, "and its replay");
+        assert_eq!(tags(&mut planner, prog("New Film", "Movie", 0)), TAG_PREMIERE, "9 days after its release");
+        assert_eq!(tags(&mut planner, prog("Old Film", "Movie", 0)), 0);
+        assert_eq!(tags(&mut planner, prog("Known Drama", "", 0)), TAG_REPEAT, "a series TMDB knows");
+        assert_eq!(tags(&mut planner, prog("Unknown Thing", "", 0)), 0);
+        let filler = planner.plan(&prog("Paid Programming", "", 0)).0;
+        assert_eq!(filler.tags, 0, "filler: no tags at all, not even HD");
+        assert_eq!(planner.plan(&prog("Unknown Thing", "", 0)).0.tags, xmltv::TAG_HD, "HD from the channel name");
     }
 
     #[test]

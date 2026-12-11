@@ -21,7 +21,7 @@ const IMAGE_BASE: &str = "https://image.tmdb.org/t/p/w500";
 /// Wide pictures (backdrops) at this size.
 const BACKDROP_BASE: &str = "https://image.tmdb.org/t/p/w1280";
 /// Bumped when `Extra` gets new parts: found titles with an older one are looked up again.
-pub const EXTRA_VERSION: u8 = 1;
+pub const EXTRA_VERSION: u8 = 2;
 /// The most actors kept per title.
 pub const CAST_MAX: usize = 5;
 const FOUND_TTL: u64 = 90 * 86_400;
@@ -78,6 +78,28 @@ pub struct Extra {
     pub language: Option<String>,
     /// TMDB path of the wide picture ("/abc.jpg").
     pub backdrop_path: Option<String>,
+    /// Films: the release date ("2026-11-27"), for PREMIERE in its first 30 days (version 2 on).
+    pub released: Option<String>,
+}
+
+impl Extra {
+    /// Is this still good? Version 1 lacks only the release date, which matters for recent films
+    /// alone: those are looked up again, the rest keeps what it has.
+    pub fn is_current(&self, movie: bool, now: u64) -> bool {
+        if self.v >= EXTRA_VERSION {
+            return true;
+        }
+        let this_year = crate::timeutil::civil_from_days(now as i64 / 86_400).0 as i32;
+        self.v == 1 && !(movie && self.year.is_some_and(|y| y >= this_year - 1))
+    }
+
+    /// Unix time of the release date (midnight UTC).
+    pub fn released_at(&self) -> Option<i64> {
+        let d = self.released.as_deref()?;
+        let n = |r: std::ops::Range<usize>| d.get(r)?.parse::<i64>().ok();
+        (d.len() == 10).then_some(())?;
+        Some(crate::timeutil::days_from_civil(n(0..4)?, n(5..7)? as u32, n(8..10)? as u32) * 86_400)
+    }
 }
 
 impl Extra {
@@ -144,6 +166,7 @@ impl Extra {
             country: d.get("production_countries").and_then(Value::as_array).and_then(|a| a.first()).and_then(|c| non_empty_str(c, "name")),
             language,
             backdrop_path: non_empty_str(d, "backdrop_path"),
+            released: if movie { date.filter(|s| s.len() == 10) } else { None },
         }
     }
 }
@@ -302,7 +325,7 @@ impl TmdbCache {
         }
         let e = self.entries.get(key)?;
         // A match from before IMDb ids (or the cast, year, …) were fetched counts as stale, so it is looked up again.
-        (now < expires_at(e) && (!e.found || (e.imdb_checked && e.extra.v >= EXTRA_VERSION))).then_some(e)
+        (now < expires_at(e) && (!e.found || (e.imdb_checked && e.extra.is_current(e.media_type == "movie", now)))).then_some(e)
     }
 
     pub fn insert(&mut self, key: LookupKey, info: TmdbInfo) {
@@ -461,7 +484,7 @@ pub fn manual_without_extra(conn: &Connection) -> Vec<(String, TmdbInfo)> {
     load_manual(conn)
         .unwrap_or_default()
         .into_iter()
-        .filter(|(_, i)| matches!(i.service.as_str(), "" | "tmdb") && i.id != 0 && matches!(i.media_type.as_str(), "movie" | "tv") && i.extra.v < EXTRA_VERSION)
+        .filter(|(_, i)| matches!(i.service.as_str(), "" | "tmdb") && i.id != 0 && matches!(i.media_type.as_str(), "movie" | "tv") && !i.extra.is_current(i.media_type == "movie", crate::timeutil::now_unix().max(0) as u64))
         .filter_map(|(n, i)| Some((titles.get(&n)?.clone(), i)))
         .collect()
 }

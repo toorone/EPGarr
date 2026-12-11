@@ -31,11 +31,34 @@ update.
   - **LIVE** for titles that say so: "Live: College Basketball", "Golf (Live)".
   - **HD** / **4K** from the channel's name ("BBC One HD", "Sky NewsHD"),
     written into the guide file as `<video><quality>`.
-  - The schedule follows each guide's **Logo country** (GB for uk, CA, …),
-    so guides from other countries get their country's schedule.
   On privateiptvaccess one build now adds 6,811 NEW, 5,621 REPEAT, 16
   PREMIERE, 2,106 LIVE and 748 HD. The build details show HD / 4K under Tags
   added. LAST CHANCE and CC still only come from the source.
+- **Tags for every programme that can have one**, in every guide. Where the
+  source has none:
+  - **REPEAT for every series TMDB or TVmaze knows**, unless the daily
+    schedule or the episode match says NEW (also on days the schedule does not
+    cover).
+  - **Schedules for every country the guide's channels are in** (from the
+    channel ids: `bbcone.uk` is GB, `WGNTV.us` is US), up to 8 countries with
+    at least 1% of the channels, plus the guide's own country. privateiptvaccess
+    now gets US, GB, CA, DE, IN, MX, PL and PT.
+  - **News: LIVE at its regular airtime, REPEAT for later replays the same
+    day.** With the schedule: at the scheduled airtime LIVE, other airings that
+    day REPEAT. Without it: the title's first airing on that channel that day
+    is LIVE, later ones REPEAT. Rolling news (the same title 6 or more times a
+    day on a channel, like BBC News) is LIVE each time.
+  - **Matches: LIVE at their airtime without TheSportsDB.** A Sports
+    programme titled like a match ("Leeds v Fulham", "Lakers vs Celtics",
+    "Live: …") is LIVE at its first airing in the guide (and within an hour of
+    it on other channels), REPEAT later. TheSportsDB still decides where it
+    found the match.
+  - **Films: PREMIERE for 30 days from TMDB's release date.** TMDB's release
+    date is now kept; films from this year and last are looked up on TMDB once
+    more to get it (one request each), the others keep what they have.
+  - **Filler** (Paid Programming, To Be Announced, …) gets no tags at all.
+  - The build details' Tags added starts with **Programmes tagged**: the share
+    of programmes with LIVE, NEW, REPEAT or PREMIERE (their own or added).
 
 ### Changed
 - **The episode-dates rebuild no longer waits for TMDB when a build is
