@@ -5,7 +5,9 @@
 //! hours, for the time zones), a REPEAT when it airs later, and S01E01 airing
 //! new is a PREMIERE as well. A programme without a season and episode number
 //! but with an episode title (<sub-title>) is matched to the episode of that
-//! name, when exactly one episode of the series has it.
+//! name, when exactly one episode of the series has it. Without either, its
+//! description is compared with TVmaze's episode summaries: the episode that
+//! shares the most telling words with it, by a clear margin, is the one.
 //!
 //! The builds note the series they want dates for (episodes_wanted); the
 //! background lookups fetch them (one request per series, kept in
@@ -53,6 +55,52 @@ pub enum Which {
     Number(u32, u32),
     /// The episode title (normalised), when there is no number.
     Name(String),
+    /// The telling words of the description, when there is neither.
+    Desc(Vec<String>),
+}
+
+/// Words too common to tell episodes apart (descriptions are mostly English).
+const STOP_WORDS: &[&str] = &[
+    "about", "after", "again", "also", "another", "back", "been", "before", "being", "both", "came", "come", "comes", "could", "does",
+    "doing", "done", "down", "each", "even", "ever", "find", "finds", "first", "found", "from", "gets", "goes", "going", "have", "help",
+    "helps", "here", "into", "just", "last", "make", "makes", "many", "more", "most", "much", "must", "next", "night", "once", "only",
+    "other", "others", "over", "same", "season", "series", "should", "show", "some", "still", "such", "take", "takes", "than", "that",
+    "their", "them", "then", "there", "these", "they", "this", "those", "time", "tries", "under", "very", "were", "what", "when",
+    "where", "which", "while", "will", "with", "would", "year", "years", "your", "episode",
+];
+/// At most this many words are kept per episode summary.
+const WORDS_PER_EPISODE: usize = 20;
+/// A description needs at least this many words in common with the episode,
+const MIN_SHARED: usize = 3;
+/// and a score at least this many times the next best episode's.
+const MARGIN: f64 = 2.0;
+
+/// The telling words of a description or summary: lowercase, 4 letters or more,
+/// no common words, each once, in order.
+pub fn desc_words(text: &str) -> Vec<String> {
+    let lower = crate::tvmaze::strip_html(text).to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    for w in lower.split(|c: char| !c.is_alphanumeric()) {
+        if w.chars().count() >= 4 && !STOP_WORDS.contains(&w) && !w.chars().all(|c| c.is_ascii_digit()) && !out.iter().any(|x| x == w) {
+            out.push(w.to_string());
+        }
+    }
+    out
+}
+
+/// "S02 E07 Pretty Much Dead Already …" or "S2E7: …": an episode number at the start of a description.
+fn number_in_desc(desc: &str) -> Option<(u32, u32)> {
+    let mut it = desc.split_whitespace();
+    let a = it.next()?.trim_end_matches([':', '.', ',', '-']);
+    if let Some(se) = season_episode(a) {
+        return Some(se);
+    }
+    let b = it.next()?.trim_end_matches([':', '.', ',', '-']);
+    let (a_up, b_up) = (a.to_ascii_uppercase(), b.to_ascii_uppercase());
+    if a.len() > 4 || b.len() > 5 || !a_up.starts_with('S') || !b_up.starts_with('E') {
+        return None;
+    }
+    season_episode(&format!("{a}{b}"))
 }
 
 /// What a programme wants dates for: (normalised series title, title as written, which episode).
@@ -66,16 +114,18 @@ pub fn wants(p: &ProgInfo) -> Option<(String, String, Which)> {
     if norm.chars().count() < 2 {
         return None;
     }
-    let number = p.episode.as_deref().filter(|_| p.is_tv).and_then(season_episode);
-    let which = match number {
-        Some((s, e)) => Which::Number(s, e),
-        None => {
-            let name = normalize_words(p.sub_title.as_deref()?);
-            // An episode title that only repeats the series title says nothing.
-            if name.chars().count() < 2 || name == norm {
+    let number = p.episode.as_deref().filter(|_| p.is_tv).and_then(season_episode).or_else(|| p.desc.as_deref().and_then(number_in_desc));
+    // An episode title that only repeats the series title says nothing.
+    let name = p.sub_title.as_deref().map(normalize_words).filter(|n| n.chars().count() >= 2 && *n != norm);
+    let which = match (number, name) {
+        (Some((s, e)), _) => Which::Number(s, e),
+        (None, Some(n)) => Which::Name(n),
+        (None, None) => {
+            let words = desc_words(p.desc.as_deref()?);
+            if words.len() < MIN_SHARED {
                 return None;
             }
-            Which::Name(name)
+            Which::Desc(words)
         }
     };
     Some((norm, title.to_string(), which))
@@ -124,11 +174,14 @@ pub struct Dates {
     pub episodes: HashMap<(u32, u32), (i64, bool)>,
     /// Normalised episode title -> (season, episode), for titles only one episode has.
     pub names: HashMap<String, (u32, u32)>,
+    /// (season, episode) -> the telling words of its summary.
+    pub words: HashMap<(u32, u32), Vec<String>>,
     pub fetched_at: i64,
 }
 
 impl Dates {
-    /// One line per episode: "2.5=1700000000<TAB>episode title" ("~" before the time when only the day is known).
+    /// One line per episode: "2.5=1700000000<TAB>episode title<TAB>summary words" ("~" before
+    /// the time when only the day is known).
     fn encode(&self) -> String {
         let by_ep: HashMap<(u32, u32), &str> = self.names.iter().map(|(n, k)| (*k, n.as_str())).collect();
         let mut v: Vec<_> = self.episodes.iter().collect();
@@ -136,7 +189,8 @@ impl Dates {
         v.iter()
             .map(|((s, e), (t, approx))| {
                 let name = by_ep.get(&(*s, *e)).copied().unwrap_or("");
-                format!("{s}.{e}={}{t}\t{name}", if *approx { "~" } else { "" })
+                let words = self.words.get(&(*s, *e)).map(|w| w.join(" ")).unwrap_or_default();
+                format!("{s}.{e}={}{t}\t{name}\t{words}", if *approx { "~" } else { "" })
             })
             .collect::<Vec<_>>()
             .join("\n")
@@ -147,7 +201,10 @@ impl Dates {
         // Lines with names; the first version kept only "2.5=1700000000" separated by spaces.
         let items: Vec<&str> = if text.contains('\t') || text.contains('\n') { text.lines().collect() } else { text.split_whitespace().collect() };
         for x in items {
-            let (head, name) = x.split_once('\t').unwrap_or((x, ""));
+            let mut parts = x.splitn(3, '\t');
+            let head = parts.next().unwrap_or("");
+            let name = parts.next().unwrap_or("");
+            let words: Vec<String> = parts.next().unwrap_or("").split_whitespace().map(String::from).collect();
             let Some((se, t)) = head.split_once('=') else { continue };
             let Some((s, e)) = se.split_once('.') else { continue };
             let (approx, t) = match t.strip_prefix('~') {
@@ -159,8 +216,65 @@ impl Dates {
             if !name.is_empty() {
                 d.names.insert(name.to_string(), (s, e));
             }
+            if !words.is_empty() {
+                d.words.insert((s, e), words);
+            }
         }
         d
+    }
+}
+
+/// The episodes of one series by summary word, to find an episode by its description.
+#[derive(Default)]
+struct WordIndex {
+    /// word -> the episodes whose summary has it
+    episodes: HashMap<String, Vec<(u32, u32)>>,
+    /// Episodes with a summary.
+    count: usize,
+}
+
+impl WordIndex {
+    fn new(d: &Dates) -> WordIndex {
+        let mut idx = WordIndex { count: d.words.len(), ..Default::default() };
+        for (k, ws) in &d.words {
+            for w in ws {
+                idx.episodes.entry(w.clone()).or_default().push(*k);
+            }
+        }
+        idx
+    }
+
+    /// The episode a description is about: the most shared words (rare ones weigh more), at least
+    /// MIN_SHARED of them, and well ahead of the next best. Words in more than a tenth of the
+    /// episodes (the main characters, the setting) are not counted.
+    fn find(&self, words: &[String]) -> Option<(u32, u32)> {
+        let n = self.count as f64;
+        let common = (self.count / 10).max(2);
+        let mut score: HashMap<(u32, u32), (f64, usize)> = HashMap::new();
+        for w in words {
+            let Some(eps) = self.episodes.get(w).filter(|e| e.len() <= common) else { continue };
+            let weight = (n / eps.len() as f64).ln();
+            for k in eps {
+                let s = score.entry(*k).or_default();
+                s.0 += weight;
+                s.1 += 1;
+            }
+        }
+        let mut best: Option<((u32, u32), f64, usize)> = None;
+        let mut second = 0.0f64;
+        for (k, (s, shared)) in score {
+            match best {
+                Some((_, b, _)) if s <= b => second = second.max(s),
+                _ => {
+                    if let Some((_, b, _)) = best {
+                        second = second.max(b);
+                    }
+                    best = Some((k, s, shared));
+                }
+            }
+        }
+        let (k, b, shared) = best?;
+        (shared >= MIN_SHARED && b >= MARGIN * second).then_some(k)
     }
 }
 
@@ -168,6 +282,7 @@ impl Dates {
 #[derive(Default)]
 pub struct Cache {
     entries: HashMap<String, Dates>,
+    index: HashMap<String, WordIndex>,
 }
 
 impl Cache {
@@ -180,7 +295,12 @@ impl Cache {
                 entries.insert(n.clone(), Dates::decode(found, &text, at));
             }
         }
-        Ok(Cache { entries })
+        Ok(Cache::from_entries(entries))
+    }
+
+    fn from_entries(entries: HashMap<String, Dates>) -> Cache {
+        let index = entries.iter().filter(|(_, d)| !d.words.is_empty()).map(|(n, d)| (n.clone(), WordIndex::new(d))).collect();
+        Cache { entries, index }
     }
 
     /// The tags to add to this programme, from the dates (0 when there is nothing to say).
@@ -191,6 +311,10 @@ impl Cache {
             Which::Number(s, e) => (s, e),
             Which::Name(n) => match d.names.get(&n) {
                 Some(&k) => k,
+                None => return 0,
+            },
+            Which::Desc(words) => match self.index.get(&norm).and_then(|i| i.find(&words)) {
+                Some(k) => k,
                 None => return 0,
             },
         };
@@ -248,7 +372,31 @@ pub fn dates_from(v: &Value, now: i64) -> Dates {
         }
     }
     let names = names.into_iter().filter(|(_, (_, count))| *count == 1).map(|(n, (k, _))| (n, k)).collect();
-    Dates { found: !episodes.is_empty(), episodes, names, fetched_at: now }
+    // Summary words, without those in more than a tenth of the episodes (they tell none apart).
+    let mut words: HashMap<(u32, u32), Vec<String>> = HashMap::new();
+    for ep in v.pointer("/_embedded/episodes").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(s), Some(e)) = (ep["season"].as_u64(), ep["number"].as_u64()) else { continue };
+        let key = (s as u32, e as u32);
+        if episodes.contains_key(&key) && !words.contains_key(&key) {
+            let w = desc_words(ep["summary"].as_str().unwrap_or(""));
+            if !w.is_empty() {
+                words.insert(key, w);
+            }
+        }
+    }
+    let common = (words.len() / 10).max(2);
+    let mut df: HashMap<&str, usize> = HashMap::new();
+    for ws in words.values() {
+        for w in ws {
+            *df.entry(w.as_str()).or_default() += 1;
+        }
+    }
+    let keep: HashMap<(u32, u32), Vec<String>> = words
+        .iter()
+        .map(|(k, ws)| (*k, ws.iter().filter(|w| df[w.as_str()] <= common).take(WORDS_PER_EPISODE).cloned().collect::<Vec<_>>()))
+        .filter(|(_, ws)| !ws.is_empty())
+        .collect();
+    Dates { found: !episodes.is_empty(), episodes, names, words: keep, fetched_at: now }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -434,6 +582,59 @@ mod tests {
         assert_eq!(wants(&named("The Show")), None);
         // Tags from the source win.
         assert_eq!(wants(&ProgInfo { tags: TAG_NEW, ..named("Pilot") }), None);
+    }
+
+    #[test]
+    fn finds_numbers_and_words_in_descriptions() {
+        assert_eq!(number_in_desc("S02 E07 Pretty Much Dead Already Secrets are told"), Some((2, 7)));
+        assert_eq!(number_in_desc("S9E17: The One With the Memorial Service"), Some((9, 17)));
+        assert_eq!(number_in_desc("S1 — It's A Spongebob Christmas"), None);
+        assert_eq!(number_in_desc("Sheldon and Amy are devastated"), None);
+        assert_eq!(desc_words("<p>Sheldon goes to Vegas to win money for science; Sheldon's 2019 plan.</p>"), vec!["sheldon", "vegas", "money", "science", "plan"]);
+        // A number at the start of the description counts as one.
+        let p = ProgInfo { title: Some("The Show".into()), desc: Some("S02 E05 Things happen.".into()), ..Default::default() };
+        assert_eq!(wants(&p).map(|w| w.2), Some(Which::Number(2, 5)));
+        let p = ProgInfo { title: Some("The Show".into()), desc: Some("Raj tries to cure his social anxiety.".into()), ..Default::default() };
+        assert_eq!(wants(&p).map(|w| w.2), Some(Which::Desc(vec!["cure".into(), "social".into(), "anxiety".into()])));
+        // Too short to tell.
+        let p = ProgInfo { title: Some("The Show".into()), desc: Some("A rerun.".into()), ..Default::default() };
+        assert_eq!(wants(&p), None);
+    }
+
+    #[test]
+    fn an_episode_is_found_by_its_description() {
+        // Twelve episodes; "penny", "leonard" and "sheldon" are in most and tell none apart.
+        let summaries = [
+            "Sheldon goes to Vegas to win money for science while Penny and Leonard plan a wedding.",
+            "Raj attempts to cure his social anxiety disorder while Penny uses Bernadette to spy on Leonard.",
+            "Sheldon teaches Leonard how to understand football while a kite-fighting incident threatens Howard.",
+            "Leonard's idea for a smartphone app derails his friendship with Sheldon.",
+            "When someone hacks Sheldon's online game account, the guys go on a quest to find the culprit.",
+            "Penny's home hair products business becomes a nightmare when a caffeine-addled Sheldon takes over.",
+            "The guys find a use for Penny's new boyfriend, Zack, when they enter a costume contest.",
+            "Leonard and Penny struggle to recover from an awkward hookup while Sheldon and Howard argue.",
+            "Sheldon and Penny argue about a parking space at the apartment building.",
+            "Leonard buys a telescope and Sheldon builds a robot arm in the kitchen.",
+            "Penny gets a part in a commercial and Leonard helps her rehearse lines.",
+            "Sheldon and Leonard get stuck in a broken elevator on the stairs.",
+        ];
+        let eps: Vec<_> = summaries
+            .iter()
+            .enumerate()
+            .map(|(i, s)| json!({ "season": 1, "number": i + 1, "name": format!("Ep {i}"), "airstamp": "2010-01-01T01:00:00+00:00", "summary": format!("<p>{s}</p>") }))
+            .collect();
+        let d = dates_from(&json!({ "_embedded": { "episodes": eps } }), 5);
+        assert!(!d.words[&(1, 2)].contains(&"sheldon".to_string()), "words in most episodes are dropped");
+        assert_eq!(Dates::decode(true, &d.encode(), 5), d);
+        let cache = Cache::from_entries(HashMap::from([("the show".to_string(), d)]));
+        let later = Some(1_262_307_600 + 400 * 86_400);
+        let by_desc = |desc: &str| ProgInfo { title: Some("The Show".into()), desc: Some(desc.into()), ..Default::default() };
+        // Other words, the same episode.
+        assert_eq!(cache.tags(&by_desc("Raj tries to cure his social anxiety; Penny spies on Leonard and his girlfriend through Bernadette."), later), TAG_REPEAT);
+        assert_eq!(cache.tags(&by_desc("Penny's home business turns into a nightmare when Sheldon, full of caffeine, takes over her hair products."), later), TAG_REPEAT);
+        // Too few telling words, or as close to two episodes: nothing.
+        assert_eq!(cache.tags(&by_desc("Sheldon and Leonard argue with Penny about science."), later), 0);
+        assert_eq!(cache.tags(&by_desc("Penny argues about the costume contest and the parking space."), later), 0);
     }
 
     #[test]

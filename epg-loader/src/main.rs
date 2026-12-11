@@ -1117,6 +1117,17 @@ impl Planner<'_> {
         }
         // TVmaze fills in series TMDB had nothing (or no poster) for.
         let show = key.filter(|k| k.is_tv).and_then(|k| self.tvm.get(&k.norm)).filter(|s| s.found);
+        // Any other programme without a description takes the summary of the show named like it.
+        if !p.has_desc && plan.desc.is_none() && show.is_none() {
+            if let Some(d) = key.and_then(|k| self.tvm.group_show(k)).and_then(|s| s.summary.as_deref()) {
+                let d = tmdb::short_desc(d, DESC_MAX_CHARS);
+                if !d.is_empty() {
+                    plan.desc = Some(d);
+                    a.descs += 1;
+                    a.descs_tvmaze += 1;
+                }
+            }
+        }
         if let Some(s) = show {
             if (!p.has_icon || replace) && plan.icon.is_none() {
                 if let Some(u) = s.poster.as_ref().filter(|u| source::is_web_link(u)) {
@@ -1345,6 +1356,9 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     let mut sports_first: HashMap<String, i64> = HashMap::new();
     // Series to fetch episode air dates for (NEW, REPEAT, PREMIERE): norm -> (title, earliest start).
     let mut eps_wanted: HashMap<String, (String, i64)> = HashMap::new();
+    // Titles whose programmes have a description but no episode number or title: the same,
+    // for those TMDB or TVmaze know as a TV show.
+    let mut desc_series: HashMap<String, (String, i64)> = HashMap::new();
     // Earliest start per lookup key, so the soonest-airing titles go first.
     let mut first_start: HashMap<String, i64> = HashMap::new();
     let mut skipped_titles: HashSet<String> = HashSet::new();
@@ -1367,8 +1381,15 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
             continue;
         }
         let at = n.start.unwrap_or(i64::MAX);
-        if let Some((norm, title, _)) = episodes::wants(&p) {
-            eps_wanted.entry(norm).and_modify(|e| e.1 = e.1.min(at)).or_insert((title, at));
+        match episodes::wants(&p) {
+            // Known only by its description: wanted once the lookups say it is a TV show.
+            Some((norm, title, episodes::Which::Desc(_))) => {
+                desc_series.entry(norm).and_modify(|e| e.1 = e.1.min(at)).or_insert((title, at));
+            }
+            Some((norm, title, _)) => {
+                eps_wanted.entry(norm).and_modify(|e| e.1 = e.1.min(at)).or_insert((title, at));
+            }
+            None => {}
         }
         if let Some(q) = n.sports {
             sports_first.entry(q).and_modify(|e| *e = (*e).min(at)).or_insert(at);
@@ -1494,21 +1515,6 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         if let Err(e) = db::set_wanted(conn, target.id, &wanted, &first_start) {
             warnings.push(format!("saving the titles for the background lookups: {e:#}"));
         }
-        // Episode dates come from TVmaze: none are wanted while TVmaze is off.
-        if !cfg.tvmaze {
-            eps_wanted.clear();
-        }
-        if let Err(e) = episodes::set_wanted(conn, target.id, &eps_wanted) {
-            warnings.push(format!("saving the series for the episode dates: {e:#}"));
-        }
-    }
-    let eps = episodes::Cache::load_for(conn, eps_wanted.keys())?;
-    let eps_pending = {
-        let now_i = timeutil::now_unix();
-        episodes::todo(conn, now_i).map(|v| v.iter().filter(|(n, _)| eps_wanted.contains_key(n)).count()).unwrap_or(0)
-    };
-    if eps_pending > 0 {
-        println!("Episode dates: {eps_pending} series left for the background lookups");
     }
 
     // 4. TMDB lookups (cached in epg.db)
@@ -1649,6 +1655,41 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         }
     }
     check_cancel()?;
+
+    // Episode dates (NEW, REPEAT, PREMIERE): the series with episode numbers or titles, and the
+    // titles known only by their descriptions that TMDB or TVmaze say are TV shows.
+    if !desc_series.is_empty() {
+        let tv_norms: HashSet<&str> = wanted
+            .values()
+            .filter(|k| {
+                cache.get(&k.key).is_some_and(|i| i.found && i.media_type == "tv")
+                    || tvm.get(&k.norm).is_some_and(|s| s.found && tvmaze::same_show(&k.norm, &s.name))
+            })
+            .map(|k| k.norm.as_str())
+            .collect();
+        for (norm, v) in desc_series.drain() {
+            if tv_norms.contains(norm.as_str()) {
+                eps_wanted.entry(norm).and_modify(|e| e.1 = e.1.min(v.1)).or_insert(v);
+            }
+        }
+    }
+    // They come from TVmaze: none are wanted while TVmaze is off.
+    if !cfg.tvmaze {
+        eps_wanted.clear();
+    }
+    if !opts.dry_run {
+        if let Err(e) = episodes::set_wanted(conn, target.id, &eps_wanted) {
+            warnings.push(format!("saving the series for the episode dates: {e:#}"));
+        }
+    }
+    let eps = episodes::Cache::load_for(conn, eps_wanted.keys())?;
+    let eps_pending = {
+        let now_i = timeutil::now_unix();
+        episodes::todo(conn, now_i).map(|v| v.iter().filter(|(n, _)| eps_wanted.contains_key(n)).count()).unwrap_or(0)
+    };
+    if eps_pending > 0 {
+        println!("Episode dates: {eps_pending} series left for the background lookups");
+    }
 
     // TheSportsDB: posters for sports matches (TMDB skips sports). Looked up in the background.
     let sdb = sportsdb::Cache::load(conn)?;

@@ -19,8 +19,9 @@ update.
   up again once (in the background, at TheSportsDB's slow pace).
 
 ### When you update
-- The episode dates are fetched once more, now with the episode titles
-  (in the background, about half a second per series).
+- The episode dates are fetched once more, now with the episode titles and
+  summary words (in the background, about half a second per series). They
+  take more room in `epg.db`: roughly 100 bytes per episode.
 - The TVmaze shows already found are looked up once more, for their type.
 - `rules.toml` in the data folder is replaced with the new built-in rules
   (with Weather) if you never edited it. An edited one is left alone: add
@@ -41,6 +42,18 @@ update.
   WeatherNation, …) and TVmaze news shows named like a forecast. Weather
   programmes are not looked up on TMDB, as news isn't.
 - A build's details: **Groups from TVmaze**.
+- **NEW / REPEAT / PREMIERE by description.** A programme with neither an
+  episode number nor an episode title is matched by its description against
+  TVmaze's episode summaries: the episode sharing the most telling words
+  (at least three, and twice as many as any other episode) is the one. Words
+  in many episodes, such as the main characters' names, don't count. On
+  25 series from a real guide about 1 in 3 descriptions found an episode;
+  where the description also named the episode, about 19 in 20 were right.
+  Only titles TMDB or TVmaze know as a TV show are looked up for this.
+  A description that starts with "S02 E07" counts as that episode number.
+- **Descriptions from TVmaze for any show.** A programme without a
+  description now gets the summary of the TVmaze show named like it, not
+  only programmes with an episode number.
 - **NEW / REPEAT / PREMIERE by episode title.** A programme without a season
   and episode number but with an episode title (`<sub-title>`) is matched to
   the episode of that name in TVmaze's list for the series, then tagged as
