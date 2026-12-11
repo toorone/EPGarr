@@ -233,6 +233,10 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     ALTER TABLE sportsdb_cache ADD COLUMN starts TEXT NOT NULL DEFAULT '';
     "#,
+    // 10: matches looked up before 0.15.25 have no kick-off times: look them up again (for LIVE).
+    r#"
+    UPDATE sportsdb_cache SET fetched_at = 0 WHERE starts = '';
+    "#,
 ];
 
 pub fn open(data_dir: &Path) -> Result<Connection> {

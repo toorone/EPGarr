@@ -14,6 +14,13 @@ update.
 - **Episode numbers written as "S3 E2"** (with a space, or in small letters,
   as many sources write them on screen) are now read, so those programmes
   get NEW and REPEAT too. Before, only "S03E02" was.
+- **No LIVE for matches looked up before 0.15.25.** Their saved TheSportsDB
+  results had no kick-off times and were kept for days. They are now looked
+  up again once (in the background, at TheSportsDB's slow pace).
+
+### Added
+- Activity › Builds › a build's details: **Tags added** (NEW, REPEAT,
+  PREMIERE, LIVE), next to the posters and ratings.
 
 ## 0.15.25 — 2026-12-10: tags from the lookups
 
