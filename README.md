@@ -86,6 +86,8 @@ Addresses in your own network or on the server are refused, also after a redirec
 - **Sports posters:** TheSportsDB
 - **NEW / REPEAT / PREMIERE / LIVE tags** the source leaves out: from episode air dates (TVmaze) and match kick-off times (TheSportsDB)
 - **Star ratings:** IMDb
+- **Genres, cast and crew, year, running time, country and language, wide pictures:** TMDB and TVmaze, where the guide has none
+- **Episode numbers, titles, summaries and first airing** the source leaves out: TVmaze's episode lists
 
 ## Users
 

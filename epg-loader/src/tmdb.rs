@@ -18,6 +18,12 @@ use crate::groups::normalize_words;
 
 const API_BASE: &str = "https://api.themoviedb.org/3";
 const IMAGE_BASE: &str = "https://image.tmdb.org/t/p/w500";
+/// Wide pictures (backdrops) at this size.
+const BACKDROP_BASE: &str = "https://image.tmdb.org/t/p/w1280";
+/// Bumped when `Extra` gets new parts: found titles with an older one are looked up again.
+pub const EXTRA_VERSION: u8 = 1;
+/// The most actors kept per title.
+pub const CAST_MAX: usize = 5;
 const FOUND_TTL: u64 = 90 * 86_400;
 const NOT_FOUND_TTL: u64 = 14 * 86_400;
 /// Token bucket: about 35 requests per second, small bursts.
@@ -47,6 +53,99 @@ pub struct TmdbInfo {
     pub imdb_id: Option<String>,
     /// Looked up by a version that asks TMDB for the IMDb id; older found results are refreshed.
     pub imdb_checked: bool,
+    /// Cast and crew, year, runtime, country, language and the wide picture, from the details call.
+    pub extra: Extra,
+}
+
+/// What a TV provider's guide shows besides the poster: from TMDB's details call.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Extra {
+    /// EXTRA_VERSION when filled in (0: from before, look up again).
+    pub v: u8,
+    /// Release year (films) or first year (series).
+    pub year: Option<i32>,
+    /// Minutes (films), or a typical episode's (series).
+    pub runtime: Option<u32>,
+    /// The top-billed actors, at most CAST_MAX.
+    pub cast: Vec<String>,
+    pub directors: Vec<String>,
+    /// Series: who created it.
+    pub creators: Vec<String>,
+    /// The first production country, in English (e.g. "United States of America").
+    pub country: Option<String>,
+    /// The original language, in English (e.g. "English").
+    pub language: Option<String>,
+    /// TMDB path of the wide picture ("/abc.jpg").
+    pub backdrop_path: Option<String>,
+}
+
+impl Extra {
+    fn from_json(s: &str) -> Extra {
+        serde_json::from_str(s).unwrap_or_default()
+    }
+
+    fn to_json(&self) -> String {
+        if *self == Extra::default() {
+            return String::new();
+        }
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// The wide picture's address.
+    pub fn backdrop_url(&self) -> Option<String> {
+        self.backdrop_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| p.starts_with('/'))
+            .map(|p| format!("{BACKDROP_BASE}{p}"))
+            .filter(|u| crate::source::is_web_link(u))
+    }
+
+    /// From a /movie or /tv details answer with credits appended.
+    pub fn from_details(d: &Value, movie: bool) -> Extra {
+        let names = |v: Option<&Value>, keep: &dyn Fn(&Value) -> bool, max: usize| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for x in v.and_then(Value::as_array).into_iter().flatten() {
+                if let Some(n) = non_empty_str(x, "name").filter(|_| keep(x)) {
+                    if !out.contains(&n) {
+                        out.push(n);
+                    }
+                }
+                if out.len() >= max {
+                    break;
+                }
+            }
+            out
+        };
+        let credits = d.get("credits");
+        let date = non_empty_str(d, if movie { "release_date" } else { "first_air_date" });
+        let runtime = if movie {
+            d.get("runtime").and_then(Value::as_u64)
+        } else {
+            d.get("episode_run_time").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_u64)
+        };
+        let lang_code = non_empty_str(d, "original_language");
+        let language = lang_code.as_deref().and_then(|code| {
+            d.get("spoken_languages")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|l| l.get("iso_639_1").and_then(Value::as_str) == Some(code))
+                .and_then(|l| non_empty_str(l, "english_name"))
+        });
+        Extra {
+            v: EXTRA_VERSION,
+            year: date.as_deref().and_then(parse_year),
+            runtime: runtime.filter(|&m| (1..=1000).contains(&m)).map(|m| m as u32),
+            cast: names(credits.and_then(|c| c.get("cast")), &|_| true, CAST_MAX),
+            directors: names(credits.and_then(|c| c.get("crew")), &|x| x.get("job").and_then(Value::as_str) == Some("Director"), 3),
+            creators: if movie { Vec::new() } else { names(d.get("created_by"), &|_| true, 3) },
+            country: d.get("production_countries").and_then(Value::as_array).and_then(|a| a.first()).and_then(|c| non_empty_str(c, "name")),
+            language,
+            backdrop_path: non_empty_str(d, "backdrop_path"),
+        }
+    }
 }
 
 impl TmdbInfo {
@@ -152,7 +251,7 @@ impl TmdbCache {
     fn load_where(conn: &Connection, language: &str, country: &str, keep: impl Fn(&str) -> bool) -> Result<TmdbCache> {
         let mut stmt = conn.prepare(
             "SELECT cache_key, found, media_type, tmdb_id, name, poster_path, rating, genres, overview, fetched_at,
-                    imdb_id, imdb_checked
+                    imdb_id, imdb_checked, extra
              FROM tmdb_cache WHERE language = ?1 AND rating_country = ?2",
         )?;
         let rows = stmt.query_map(params![language, country], |r| {
@@ -174,6 +273,7 @@ impl TmdbCache {
                     imdb_id: r.get(10)?,
                     imdb_checked: r.get::<_, i64>(11)? != 0,
                     service: String::new(),
+                    extra: Extra::from_json(&r.get::<_, String>(12)?),
                 },
             )))
         })?;
@@ -201,8 +301,8 @@ impl TmdbCache {
             return Some(m);
         }
         let e = self.entries.get(key)?;
-        // A match from before IMDb ids were fetched counts as stale, so it is looked up again.
-        (now < expires_at(e) && (!e.found || e.imdb_checked)).then_some(e)
+        // A match from before IMDb ids (or the cast, year, …) were fetched counts as stale, so it is looked up again.
+        (now < expires_at(e) && (!e.found || (e.imdb_checked && e.extra.v >= EXTRA_VERSION))).then_some(e)
     }
 
     pub fn insert(&mut self, key: LookupKey, info: TmdbInfo) {
@@ -230,8 +330,8 @@ impl TmdbCache {
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO tmdb_cache (cache_key, norm_title, year, is_tv, found, media_type, tmdb_id,
                      name, poster_path, rating, genres, overview, language, rating_country, fetched_at, expires_at,
-                     imdb_id, imdb_checked)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                     imdb_id, imdb_checked, extra)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             )?;
             for (k, i) in &self.pending {
                 stmt.execute(params![
@@ -252,7 +352,8 @@ impl TmdbCache {
                     i.fetched_at as i64,
                     expires_at(i) as i64,
                     i.imdb_id,
-                    i.imdb_checked
+                    i.imdb_checked,
+                    i.extra.to_json()
                 ])?;
             }
         }
@@ -292,7 +393,7 @@ fn search_results(v: &Value, kind: &str) -> Vec<Value> {
 
 fn load_manual(conn: &Connection) -> Result<HashMap<String, TmdbInfo>> {
     let mut st = conn.prepare(
-        "SELECT norm_title, media_type, tmdb_id, name, poster_path, rating, genres, overview, imdb_id, set_at, service FROM tmdb_manual",
+        "SELECT norm_title, media_type, tmdb_id, name, poster_path, rating, genres, overview, imdb_id, set_at, service, extra FROM tmdb_manual",
     )?;
     let rows = st.query_map([], |r| {
         Ok((
@@ -310,6 +411,7 @@ fn load_manual(conn: &Connection) -> Result<HashMap<String, TmdbInfo>> {
                 fetched_at: r.get::<_, i64>(9)?.max(0) as u64,
                 imdb_checked: true,
                 service: r.get(10)?,
+                extra: Extra::from_json(&r.get::<_, String>(11)?),
             },
         ))
     })?;
@@ -329,8 +431,8 @@ pub fn manual_for_title(conn: &Connection, title: &str) -> Option<TmdbInfo> {
 /// Remember `info` as the TMDB match for every programme called `title`.
 pub fn save_manual(conn: &Connection, title: &str, info: &TmdbInfo) -> Result<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO tmdb_manual (norm_title, title, media_type, tmdb_id, name, poster_path, rating, genres, overview, imdb_id, set_at, service)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        "INSERT OR REPLACE INTO tmdb_manual (norm_title, title, media_type, tmdb_id, name, poster_path, rating, genres, overview, imdb_id, set_at, service, extra)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             normalize_words(title),
             title.trim(),
@@ -343,10 +445,25 @@ pub fn save_manual(conn: &Connection, title: &str, info: &TmdbInfo) -> Result<()
             info.overview,
             info.imdb_id,
             crate::timeutil::now_unix(),
-            if info.service.is_empty() { "tmdb" } else { info.service.as_str() }
+            if info.service.is_empty() { "tmdb" } else { info.service.as_str() },
+            info.extra.to_json()
         ],
     )?;
     Ok(())
+}
+
+/// Matches you made on TMDB before the cast, year and the like were kept: (title, info).
+pub fn manual_without_extra(conn: &Connection) -> Vec<(String, TmdbInfo)> {
+    let titles: HashMap<String, String> = conn
+        .prepare("SELECT norm_title, title FROM tmdb_manual")
+        .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .unwrap_or_default();
+    load_manual(conn)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, i)| matches!(i.service.as_str(), "" | "tmdb") && i.id != 0 && matches!(i.media_type.as_str(), "movie" | "tv") && i.extra.v < EXTRA_VERSION)
+        .filter_map(|(n, i)| Some((titles.get(&n)?.clone(), i)))
+        .collect()
 }
 
 /// Forget the hand-made match: the automatic search decides again from the next build.
@@ -627,14 +744,23 @@ impl Tmdb {
         Ok(search_results(&v, kind))
     }
 
+    /// The cast, year and the like for a match made by hand before they were kept.
+    pub async fn refresh_extra(&self, info: &mut TmdbInfo) -> Result<()> {
+        let movie = info.media_type == "movie";
+        let path = if movie { format!("/movie/{}", info.id) } else { format!("/tv/{}", info.id) };
+        let d = self.get_json(&path, &[("append_to_response", "credits")]).await?;
+        info.extra = Extra::from_details(&d, movie);
+        Ok(())
+    }
+
     /// Age rating, IMDb id and any missing poster, overview or genres, from the details call.
     async fn fill_details(&self, info: &mut TmdbInfo) -> Result<()> {
         if info.id != 0 {
             let movie = info.media_type == "movie";
             let (path, append) = if movie {
-                (format!("/movie/{}", info.id), "release_dates,external_ids")
+                (format!("/movie/{}", info.id), "release_dates,external_ids,credits")
             } else {
-                (format!("/tv/{}", info.id), "content_ratings,external_ids")
+                (format!("/tv/{}", info.id), "content_ratings,external_ids,credits")
             };
             let d = self.get_json(&path, &[("append_to_response", append)]).await?;
             info.certification = if movie {
@@ -647,6 +773,7 @@ impl Tmdb {
                 .or_else(|| d.get("external_ids").and_then(|x| non_empty_str(x, "imdb_id")))
                 .filter(|s| s.starts_with("tt"));
             info.imdb_checked = true;
+            info.extra = Extra::from_details(&d, movie);
             if info.poster_path.is_none() {
                 info.poster_path = non_empty_str(&d, "poster_path");
             }
@@ -817,6 +944,7 @@ fn info_from_result(r: &Value, now: u64) -> TmdbInfo {
         media_type,
         imdb_id: None,
         imdb_checked: false,
+        extra: Extra::default(),
     }
 }
 
@@ -983,6 +1111,7 @@ mod tests {
                 fetched_at: 1_000,
                 imdb_id: Some("tt0000003".into()),
                 imdb_checked: true,
+                extra: Extra { v: EXTRA_VERSION, year: Some(1999), cast: vec!["A".into(), "B".into()], ..Default::default() },
                 ..Default::default()
             },
         );
@@ -1000,10 +1129,46 @@ mod tests {
         assert!(c.get(&kb.key).is_some());
         assert_eq!(TmdbCache::load(&conn, "de-DE", "DE").unwrap().len(), 0);
         assert_eq!(a.imdb_id.as_deref(), Some("tt0000003"));
+        assert_eq!((a.extra.year, a.extra.cast.len()), (Some(1999), 2));
         // A match saved before IMDb ids were fetched is looked up again.
         let kc = make_key("Old Match", None, false).unwrap();
         let mut c = TmdbCache::load(&conn, "en-US", "US").unwrap();
         c.insert(kc.clone(), TmdbInfo { found: true, fetched_at: 1_000, ..Default::default() });
         assert!(c.get_fresh(&kc.key, later).is_none());
+        // So is one from before the cast, year and the like were kept.
+        let kd = make_key("Older Match", None, false).unwrap();
+        c.insert(kd.clone(), TmdbInfo { found: true, fetched_at: 1_000, imdb_checked: true, ..Default::default() });
+        assert!(c.get_fresh(&kd.key, later).is_none());
+    }
+
+    #[test]
+    fn details_from_tmdb() {
+        let movie = serde_json::json!({
+            "release_date": "1999-03-31", "runtime": 136, "original_language": "en",
+            "spoken_languages": [{"iso_639_1": "en", "english_name": "English", "name": "English"}],
+            "production_countries": [{"iso_3166_1": "US", "name": "United States of America"}],
+            "backdrop_path": "/wide.jpg",
+            "credits": {
+                "cast": [{"name": "A"}, {"name": "B"}, {"name": "C"}, {"name": "D"}, {"name": "E"}, {"name": "F"}],
+                "crew": [{"name": "W1", "job": "Director"}, {"name": "X", "job": "Producer"}, {"name": "W2", "job": "Director"}]
+            }
+        });
+        let x = Extra::from_details(&movie, true);
+        assert_eq!(x.v, EXTRA_VERSION);
+        assert_eq!((x.year, x.runtime), (Some(1999), Some(136)));
+        assert_eq!(x.cast, vec!["A", "B", "C", "D", "E"], "the top five");
+        assert_eq!(x.directors, vec!["W1", "W2"]);
+        assert!(x.creators.is_empty());
+        assert_eq!((x.country.as_deref(), x.language.as_deref()), (Some("United States of America"), Some("English")));
+        assert_eq!(x.backdrop_url().as_deref(), Some("https://image.tmdb.org/t/p/w1280/wide.jpg"));
+        let show = serde_json::json!({
+            "first_air_date": "2008-01-20", "episode_run_time": [47], "created_by": [{"name": "V"}],
+            "credits": {"cast": [{"name": "B C"}], "crew": []}
+        });
+        let s = Extra::from_details(&show, false);
+        assert_eq!((s.year, s.runtime, s.creators.clone()), (Some(2008), Some(47), vec!["V".to_string()]));
+        assert_eq!(s.backdrop_url(), None);
+        assert_eq!(Extra::from_json(&s.to_json()), s);
+        assert_eq!(Extra::default().to_json(), "");
     }
 }

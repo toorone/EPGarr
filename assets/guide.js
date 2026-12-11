@@ -453,6 +453,9 @@
       detail.appendChild(make('h3', 'g-d-title', p.title || 'Untitled'));
       var ep = [p.episode, p.sub_title].filter(Boolean).join(' · ');
       if (ep) detail.appendChild(make('p', 'g-d-ep', ep));
+      var more = p.more || {};
+      var facts = [more.year, more.length ? more.length + ' min' : '', more.country, more.language].filter(Boolean).join(' · ');
+      if (facts) detail.appendChild(make('p', 'g-d-facts', facts));
       var when = new Date(p.start * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
         + ' · ' + hm(p.start) + '–' + hm(p.stop) + ' · ' + duration(p.stop - p.start);
       detail.appendChild(make('p', 'g-d-when', when));
@@ -478,6 +481,15 @@
       (p.categories || []).forEach(function (c) { tags.appendChild(make('span', 'g-tag', c)); });
       if (tags.childNodes.length) detail.appendChild(tags);
       detail.appendChild(make('p', 'g-d-desc', p.desc || 'No description.'));
+      if (more.backdrop) {
+        var wide = make('img', 'g-backdrop');
+        wide.alt = '';
+        wide.loading = 'lazy';
+        wide.referrerPolicy = 'no-referrer';
+        wide.src = more.backdrop;
+        wide.onerror = function () { this.remove(); };
+        detail.appendChild(wide);
+      }
       var people = creditsBox(p.credits);
       if (people) detail.appendChild(people);
       if (window.EPG_ADMIN !== false) detail.appendChild(matchBox(p));

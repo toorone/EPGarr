@@ -35,6 +35,10 @@ pub struct Show {
     pub kind: String,
     /// The show's name, to tell a real match from a near one.
     pub name: String,
+    /// The year it started.
+    pub year: Option<i32>,
+    /// A typical episode's minutes.
+    pub runtime: Option<u32>,
     pub fetched_at: i64,
 }
 
@@ -45,7 +49,7 @@ pub struct Cache {
 
 impl Cache {
     pub fn load(conn: &Connection) -> Result<Cache> {
-        let mut st = conn.prepare("SELECT norm_title, found, poster, summary, genres, fetched_at, kind, name FROM tvmaze_cache")?;
+        let mut st = conn.prepare("SELECT norm_title, found, poster, summary, genres, fetched_at, kind, name, year, runtime FROM tvmaze_cache")?;
         let rows = st.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -62,6 +66,8 @@ impl Cache {
                     fetched_at: r.get(5)?,
                     kind: r.get(6)?,
                     name: r.get(7)?,
+                    year: r.get(8)?,
+                    runtime: r.get(9)?,
                 },
             ))
         })?;
@@ -100,11 +106,11 @@ impl Cache {
         let tx = conn.unchecked_transaction()?;
         {
             let mut st = tx.prepare(
-                "INSERT OR REPLACE INTO tvmaze_cache (norm_title, found, poster, summary, genres, fetched_at, kind, name)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT OR REPLACE INTO tvmaze_cache (norm_title, found, poster, summary, genres, fetched_at, kind, name, year, runtime)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?;
             for (k, s) in &self.pending {
-                st.execute(params![k, s.found, s.poster, s.summary, s.genres.join("|"), s.fetched_at, s.kind, s.name])?;
+                st.execute(params![k, s.found, s.poster, s.summary, s.genres.join("|"), s.fetched_at, s.kind, s.name, s.year, s.runtime])?;
             }
         }
         tx.commit()?;
@@ -189,7 +195,13 @@ fn show_from(v: &Value, now: i64) -> Show {
         .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
         .unwrap_or_default();
     let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
-    Show { found: true, poster, summary, genres, kind: text("type"), name: text("name"), fetched_at: now }
+    let year = v.get("premiered").and_then(Value::as_str).and_then(crate::tmdb::parse_year);
+    let runtime = ["averageRuntime", "runtime"]
+        .iter()
+        .find_map(|k| v.get(*k).and_then(Value::as_u64))
+        .filter(|&m| (1..=1000).contains(&m))
+        .map(|m| m as u32);
+    Show { found: true, poster, summary, genres, kind: text("type"), name: text("name"), year, runtime, fetched_at: now }
 }
 
 enum Answer {
@@ -287,7 +299,7 @@ mod tests {
     #[test]
     fn reads_a_show() {
         let v: Value = serde_json::from_str(
-            r#"{"name":"X","type":"Scripted","genres":["Drama"],"image":{"medium":"https://m/x.jpg","original":"https://o/x.jpg"},"summary":"<p>Hi</p>"}"#,
+            r#"{"name":"X","type":"Scripted","premiered":"2008-01-20","averageRuntime":47,"genres":["Drama"],"image":{"medium":"https://m/x.jpg","original":"https://o/x.jpg"},"summary":"<p>Hi</p>"}"#,
         )
         .unwrap();
         let s = show_from(&v, 5);
@@ -296,6 +308,7 @@ mod tests {
         assert_eq!(s.summary.as_deref(), Some("Hi"));
         assert_eq!(s.genres, vec!["Drama"]);
         assert_eq!((s.kind.as_str(), s.name.as_str()), ("Scripted", "X"));
+        assert_eq!((s.year, s.runtime), (Some(2008), Some(47)));
     }
 
     #[test]

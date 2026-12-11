@@ -324,6 +324,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
 @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
 .check { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.9rem; color: #d6d8df; }
+.details-box { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.2rem 0.9rem 0.8rem; margin: 0.9rem 0 0; }
+.details-box legend { padding: 0 0.4rem; color: var(--muted); font-size: 0.85rem; }
+.details-box .check { margin-top: 0.55rem; }
 .check input { width: auto; }
 .hint { color: var(--muted); font-size: 0.85rem; margin: 0.25rem 0 0; }
 
@@ -614,6 +617,8 @@ main.wide { max-width: none; }
 .g-tag.rating { color: var(--warn); border-color: rgba(242, 169, 59, 0.45); }
 .g-d-desc { line-height: 1.6; opacity: 0.9; }
 .g-d-aired { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.85rem; }
+.g-d-facts { margin: 0 0 0.3rem; color: var(--muted); font-size: 0.85rem; }
+.g-backdrop { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; margin: 0.6rem 0; }
 .g-d-credits { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.9rem; margin: 0 0 1rem; font-size: 0.88rem; }
 .g-d-credits dt { color: var(--muted); }
 .g-d-credits dd { margin: 0; line-height: 1.45; }

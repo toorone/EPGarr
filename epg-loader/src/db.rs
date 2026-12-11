@@ -259,6 +259,17 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE guide_programmes ADD COLUMN genres TEXT;
     ALTER TABLE guides ADD COLUMN genres TEXT NOT NULL DEFAULT '[]';
     "#,
+    // 13: what a TV provider's guide shows: cast and crew, year, runtime, country, language and
+    // the wide picture from TMDB; year and runtime from TVmaze; and for the TV Guide page.
+    r#"
+    ALTER TABLE tmdb_cache ADD COLUMN extra TEXT NOT NULL DEFAULT '';
+    ALTER TABLE tmdb_manual ADD COLUMN extra TEXT NOT NULL DEFAULT '';
+    ALTER TABLE tvmaze_cache ADD COLUMN year INTEGER;
+    ALTER TABLE tvmaze_cache ADD COLUMN runtime INTEGER;
+    UPDATE tvmaze_cache SET fetched_at = 0 WHERE found = 1;
+    UPDATE episode_dates SET fetched_at = 0;
+    ALTER TABLE guide_programmes ADD COLUMN more TEXT;
+    "#,
 ];
 
 pub fn open(data_dir: &Path) -> Result<Connection> {
@@ -458,6 +469,8 @@ pub struct GuideProgramme<'a> {
     pub aired: Option<&'a str>,
     /// The cast and crew as JSON: [[kind, name, role], …].
     pub credits: Option<&'a str>,
+    /// Year, length, country, language and wide picture, as JSON: {"year": "2008", …}.
+    pub more: Option<&'a str>,
 }
 
 pub const SPOOL_PREFIX: &str = "spool-";
@@ -495,7 +508,7 @@ impl Spool {
             "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
              CREATE TABLE p (id INTEGER PRIMARY KEY, channel INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, title TEXT NOT NULL,
                  sub_title TEXT, episode TEXT, descr TEXT, icon TEXT, rating TEXT, categories TEXT NOT NULL, group_name TEXT, star TEXT, tags TEXT, aired TEXT, credits TEXT,
-                 genres TEXT);
+                 genres TEXT, more TEXT);
              BEGIN;",
         )?;
         Ok(Spool { conn, path, pending: 0 })
@@ -518,8 +531,8 @@ impl Spool {
         let cats = serde_json::to_string(&cats)?;
         self.conn
             .prepare_cached(
-                "INSERT INTO p (channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                "INSERT INTO p (channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres, more)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             )?
             .execute(params![
                 p.channel as i64,
@@ -537,7 +550,8 @@ impl Spool {
                 p.tags,
                 p.aired,
                 p.credits,
-                genres
+                genres,
+                p.more
             ])?;
         self.pending += 1;
         if self.pending >= SPOOL_BATCH {
@@ -606,8 +620,8 @@ pub fn replace_guide(conn: &Connection, guide_id: i64, channels: &[GuideChannel]
             }
         }
         let n = tx.execute(
-            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres)
-             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres
+            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres, more)
+             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres, more
              FROM spool.p ORDER BY channel, start, id",
             params![guide_id],
         )?;
@@ -1024,6 +1038,7 @@ mod tests {
             tags: Some("Live"),
             aired: None,
             credits: None,
+            more: Some(r#"{"year":"2008"}"#),
         };
         conn.execute("INSERT INTO guides (id, name, slug, source_url) VALUES (1, 'G', 'g', 'x')", []).unwrap();
         let dir = std::env::temp_dir().join(format!("epgarr-spool-{}", std::process::id()));
@@ -1047,6 +1062,8 @@ mod tests {
             .unwrap();
         assert_eq!((n, c.as_str()), (1, r#"["Film","Movie","Thriller"]"#));
         // The genres are every category but the main group; the guide counts them for its chips.
+        let more: String = conn.query_row("SELECT more FROM guide_programmes WHERE guide_id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(more, r#"{"year":"2008"}"#);
         let g: String = conn.query_row("SELECT genres FROM guide_programmes WHERE guide_id = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(g, "Film,Thriller");
         let list: String = conn.query_row("SELECT genres FROM guides WHERE id = 1", [], |r| r.get(0)).unwrap();
@@ -1084,7 +1101,7 @@ mod tests {
         let mut sp = Spool::create(&dir).unwrap();
         let add = |sp: &mut Spool, channel: usize, start: i64, stop: i64, group: Option<&str>| {
             sp.add(&GuideProgramme { channel, start, stop, title: "T", sub_title: None, episode: None, desc: None, icon: None, rating: None,
-                categories: &[], extra_category: None, extra_genres: &[], group, star: None, tags: None, aired: None, credits: None }).unwrap()
+                categories: &[], extra_category: None, extra_genres: &[], group, star: None, tags: None, aired: None, credits: None, more: None }).unwrap()
         };
         // Out of order; no stop: the next start, or half an hour (the last one, or the next starts at the same time).
         add(&mut sp, 0, 5000, 0, Some("News"));

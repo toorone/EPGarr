@@ -278,6 +278,10 @@ struct Status {
     groups_from_tvmaze: usize,
     /// Genres (Thriller, Crime, …) added as extra categories (not in categories_added).
     genres_added: usize,
+    /// Programme details added, by kind (credits, year, length, episode_num, sub_title,
+    /// episode_desc, first_aired, backdrop, country, language).
+    #[serde(default)]
+    details_added: BTreeMap<String, usize>,
     /// IMDb star ratings added.
     imdb_ratings_added: usize,
     /// Posters that came from TVmaze (included in posters_added).
@@ -1040,6 +1044,8 @@ struct Added {
     cats_by_group: BTreeMap<String, usize>,
     groups_tvmaze: usize,
     genres: usize,
+    /// Details added, by kind (see Status::details_added).
+    details: BTreeMap<String, usize>,
     imdb: usize,
     posters_tvmaze: usize,
     posters_sportsdb: usize,
@@ -1068,6 +1074,8 @@ struct Planner<'a> {
     eps: &'a episodes::Cache,
     /// Genre names, when genres are added.
     genres: Option<&'a genres::Names>,
+    /// Which details to fill in.
+    details: config::Details,
     imdb: &'a HashMap<String, (f64, i64)>,
     imdb_min_votes: i64,
     added: Added,
@@ -1085,6 +1093,16 @@ impl Planner<'_> {
         let a = &mut self.added;
         let replace = self.choose.replace;
         let info: Option<&TmdbInfo> = key.and_then(|k| self.cache.get(&k.key)).filter(|i| i.found);
+        let det = self.details;
+        // The episode, when it can be told (from TVmaze's episode list).
+        let ep = self.eps.episode(p);
+        if det.episode_desc && !p.has_desc {
+            if let Some(s) = ep.as_ref().and_then(|e| e.info).map(|i| tmdb::short_desc(&i.summary, DESC_MAX_CHARS)).filter(|s| !s.is_empty()) {
+                plan.desc = Some(s);
+                a.descs += 1;
+                *a.details.entry("episode_desc".into()).or_insert(0) += 1;
+            }
+        }
         if let Some(info) = info {
             if !p.has_star || replace {
                 if let Some(&(r, votes)) = info.imdb_id.as_deref().and_then(|id| self.imdb.get(id)) {
@@ -1110,7 +1128,7 @@ impl Planner<'_> {
                     a.hand_ratings += by_hand as usize;
                 }
             }
-            if !p.has_desc {
+            if !p.has_desc && plan.desc.is_none() {
                 if let Some(o) = info.overview.as_deref() {
                     let d = tmdb::short_desc(o, DESC_MAX_CHARS);
                     if !d.is_empty() {
@@ -1160,7 +1178,7 @@ impl Planner<'_> {
         }
         // Tags the source does not give: NEW, REPEAT and PREMIERE from the episode's first
         // airing, LIVE for a match at its kick-off.
-        plan.tags = self.eps.tags(p, needs.start);
+        plan.tags = episodes::tags_of(p, ep.as_ref(), needs.start);
         if p.tags & (xmltv::TAG_LIVE | xmltv::TAG_REPEAT) == 0 {
             if let (Some(q), Some(start)) = (needs.sports.as_deref(), needs.start) {
                 if self.sdb.live(q, start, timeutil::parse_xmltv_time(&p.stop)) {
@@ -1208,14 +1226,90 @@ impl Planner<'_> {
                 *a.cats_by_group.entry(g.clone()).or_insert(0) += 1;
             }
         }
-        // Genres: TMDB's, and TVmaze's for a series (never for a film TMDB matched).
+        // TVmaze's show for a series (never for a film TMDB matched).
+        let film = info.is_some_and(|i| i.found && i.media_type == "movie");
+        let tv_show = key.filter(|_| !film).and_then(|k| if k.is_tv { self.tvm.get(&k.norm).filter(|s| s.found) } else { self.tvm.group_show(k) });
+        // Genres: TMDB's, and TVmaze's for a series.
         if let Some(names) = self.genres {
-            let film = info.is_some_and(|i| i.found && i.media_type == "movie");
-            let show = key.filter(|_| !film).and_then(|k| if k.is_tv { self.tvm.get(&k.norm).filter(|s| s.found) } else { self.tvm.group_show(k) });
-            plan.genres = names.for_programme(info, show, &p.categories, group.as_deref());
+            plan.genres = names.for_programme(info, tv_show, &p.categories, group.as_deref());
             a.genres += plan.genres.len();
         }
+        self.add_details(p, &mut plan, info, tv_show, ep.as_ref());
         (plan, group, needs.start)
+    }
+
+    /// What a TV provider shows besides the poster, each only where the source has none:
+    /// cast and crew, year, running time, country, language, the wide picture, and for a known
+    /// episode its number, title and first airing.
+    fn add_details(&mut self, p: &xmltv::ProgInfo, plan: &mut ProgPlan, info: Option<&TmdbInfo>, show: Option<&tvmaze::Show>, ep: Option<&episodes::Episode>) {
+        let det = self.details;
+        let extra = info.map(|i| &i.extra);
+        let mut n = |k: &str| *self.added.details.entry(k.to_string()).or_insert(0) += 1;
+        if let Some(e) = ep {
+            if det.episode && !p.episode.as_deref().is_some_and(xmltv::is_season_episode) {
+                plan.episode = Some((e.season, e.episode));
+                n("episode_num");
+            }
+            if det.episode && p.sub_title.is_none() {
+                if let Some(t) = e.info.map(|i| i.name.trim()).filter(|t| !t.is_empty()) {
+                    plan.sub_title = Some(t.to_string());
+                    n("sub_title");
+                }
+            }
+            if det.first_aired && plan.tags & xmltv::TAG_REPEAT != 0 {
+                plan.aired = e.aired_day();
+                if plan.aired.is_some() {
+                    n("first_aired");
+                }
+            }
+        }
+        if det.year && p.date.is_none() {
+            plan.year = ep.and_then(|e| e.aired_year()).or(extra.and_then(|x| x.year)).or(show.and_then(|s| s.year));
+            if plan.year.is_some() {
+                n("year");
+            }
+        }
+        if det.length && !p.has_length {
+            let film = info.is_some_and(|i| i.media_type == "movie");
+            plan.length = ep
+                .and_then(|e| e.info)
+                .and_then(|i| i.runtime)
+                .or(extra.filter(|_| film).and_then(|x| x.runtime))
+                .or(show.and_then(|s| s.runtime))
+                .or(extra.and_then(|x| x.runtime));
+            if plan.length.is_some() {
+                n("length");
+            }
+        }
+        let Some(x) = extra else { return };
+        if det.credits && p.credits.is_empty() {
+            let c = xmltv::Credits { directors: x.directors.clone(), actors: x.cast.clone(), writers: x.creators.clone() };
+            if c != xmltv::Credits::default() {
+                plan.credits = Some(c);
+                n("credits");
+            }
+        }
+        if det.country {
+            if !p.has_country {
+                plan.country = x.country.clone();
+                if plan.country.is_some() {
+                    n("country");
+                }
+            }
+            if !p.has_language {
+                plan.language = x.language.clone();
+                if plan.language.is_some() {
+                    n("language");
+                }
+            }
+        }
+        // A second picture: only next to a poster (the source's or ours).
+        if det.backdrop && (p.has_icon || plan.icon.is_some()) {
+            plan.backdrop = x.backdrop_url();
+            if plan.backdrop.is_some() {
+                n("backdrop");
+            }
+        }
     }
 }
 
@@ -1232,9 +1326,17 @@ fn plan_all(
     while let Some(item) = scan.next()? {
         let xmltv::Item::Programme(p) = item else { continue };
         let (plan, group, start) = planner.plan(&p);
-        let credits = (!p.credits.is_empty()).then(|| serde_json::to_string(&p.credits).unwrap_or_default());
+        let credits = if !p.credits.is_empty() {
+            Some(serde_json::to_string(&p.credits).unwrap_or_default())
+        } else {
+            plan.credits.as_ref().map(|c| serde_json::to_string(&c.list()).unwrap_or_default())
+        };
         // First shown: <previously-shown start>, or a full <date> on an episode (a film's <date> is its year).
-        let aired = p.aired.as_deref().or(p.date.as_deref().filter(|d| p.is_tv && d.len() >= 8));
+        let aired = p.aired.as_deref().or(p.date.as_deref().filter(|d| p.is_tv && d.len() >= 8)).or(plan.aired.as_deref());
+        let episode = p.episode.clone().filter(|e| xmltv::is_season_episode(e) || plan.episode.is_none()).or(plan.episode.map(|(s, e)| xmltv::onscreen(s, e)));
+        let year = plan.year.map(|y| y.to_string()).or(p.date.as_deref().and_then(|d| d.get(..4)).filter(|y| y.bytes().all(|b| b.is_ascii_digit())).map(String::from));
+        let more = serde_json::json!({ "year": year, "length": plan.length, "country": plan.country, "language": plan.language, "backdrop": plan.backdrop });
+        let more = (more.as_object().is_some_and(|o| o.values().any(|v| !v.is_null()))).then(|| more.to_string());
         if let (Some(spool), false, Some(&channel), Some(start)) = (spool.as_deref_mut(), plan.drop, pos.get(p.channel.as_str()), start) {
             spool.add(&db::GuideProgramme {
                 channel,
@@ -1242,8 +1344,8 @@ fn plan_all(
                 // 0 = unknown for now; filled in later from the next programme.
                 stop: timeutil::parse_xmltv_time(&p.stop).filter(|&s| s > start).unwrap_or(0),
                 title: p.title.as_deref().unwrap_or(""),
-                sub_title: p.sub_title.as_deref(),
-                episode: p.episode.as_deref(),
+                sub_title: p.sub_title.as_deref().or(plan.sub_title.as_deref()),
+                episode: episode.as_deref(),
                 desc: plan.desc.as_deref().or(p.desc.as_deref()),
                 icon: plan.icon.as_deref().or(p.icon.as_deref()),
                 rating: plan.rating.as_ref().map(|(_, v)| v.as_str()).or(p.rating.as_deref()),
@@ -1255,6 +1357,7 @@ fn plan_all(
                 tags: xmltv::tag_list(p.tags | plan.tags).as_deref(),
                 aired,
                 credits: credits.as_deref(),
+                more: more.as_deref(),
             })?;
         }
         if plans.send(plan).is_err() {
@@ -1544,6 +1647,30 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
     } else {
         true
     };
+    // Matches made by hand before the cast, year and the like were kept: fetch those (a few per build).
+    if online {
+        let old = tmdb::manual_without_extra(conn);
+        if !old.is_empty() {
+            let api = Tmdb::new(client.clone(), &cfg.tmdb_api_key, &cfg.language, &cfg.rating_country, 1);
+            let mut done = 0usize;
+            for (title, mut info) in old.into_iter().take(50) {
+                match api.refresh_extra(&mut info).await {
+                    Ok(()) => {
+                        if tmdb::save_manual(conn, &title, &info).is_ok() {
+                            done += 1;
+                        }
+                    }
+                    Err(e) => {
+                        warnings.push(format!("TMDB details of a match made by hand: {e:#}"));
+                        break;
+                    }
+                }
+            }
+            if done > 0 {
+                cache = TmdbCache::load_for(conn, &cfg.language, &cfg.rating_country, &wanted)?;
+            }
+        }
+    }
     let now_u = now.max(0) as u64;
     let mut cache_hits = 0usize;
     let mut to_fetch: Vec<LookupKey> = Vec::new();
@@ -1746,6 +1873,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         sdb: &sdb,
         eps: &eps,
         genres: genre_names.as_ref(),
+        details: cfg.details,
         imdb: &imdb_map,
         imdb_min_votes: i64::from(cfg.imdb_min_votes),
         added: Added::default(),
@@ -1808,6 +1936,9 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         "Added {} posters, {} ratings, {} IMDb ratings, {} descriptions, {} categories, {} genres; dropped {dropped} programmes",
         a.posters, a.ratings, a.imdb, a.descs, a.cats, a.genres
     );
+    if !a.details.is_empty() {
+        println!("Added details: {}", a.details.iter().map(|(k, v)| format!("{v} {k}")).collect::<Vec<_>>().join(", "));
+    }
     if a.tags_new + a.tags_repeat + a.tags_live > 0 {
         println!("Added tags: {} NEW, {} REPEAT, {} PREMIERE, {} LIVE", a.tags_new, a.tags_repeat, a.tags_premiere, a.tags_live);
     }
@@ -1844,6 +1975,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         categories_by_group: a.cats_by_group,
         groups_from_tvmaze: a.groups_tvmaze,
         genres_added: a.genres,
+        details_added: a.details.clone(),
         imdb_ratings_added: a.imdb,
         posters_from_tvmaze: a.posters_tvmaze,
         tags_new: a.tags_new,
@@ -1894,6 +2026,92 @@ mod tests {
         let s = Status::default();
         let json = serde_json::to_string(&s).unwrap();
         assert!(!json.contains("tmdb_api_key") && !json.contains("source_url"));
+    }
+
+    #[test]
+    fn details_fill_only_what_the_source_lacks() {
+        let conn = db::open_memory();
+        // A series on TMDB with its cast, and TVmaze's episode list.
+        let mut cache = TmdbCache::load(&conn, "en-US", "US").unwrap();
+        let key = tmdb::make_key("The Show", None, false).unwrap();
+        let extra = tmdb::Extra {
+            v: tmdb::EXTRA_VERSION,
+            year: Some(2008),
+            runtime: Some(47),
+            cast: vec!["A1".into(), "A2".into()],
+            creators: vec!["V".into()],
+            country: Some("United States of America".into()),
+            language: Some("English".into()),
+            backdrop_path: Some("/w.jpg".into()),
+            ..Default::default()
+        };
+        let info = TmdbInfo { found: true, media_type: "tv".into(), id: 1, poster_path: Some("/p.jpg".into()), imdb_checked: true, extra, ..Default::default() };
+        cache.insert(key, info);
+        let v = serde_json::json!({ "name": "The Show", "_embedded": { "episodes": [
+            { "season": 1, "number": 1, "name": "Pilot", "airdate": "2008-01-20", "airstamp": "2008-01-21T03:00:00+00:00", "runtime": 58, "summary": "<p>A teacher learns the news.</p>" }
+        ] } });
+        episodes::save(&conn, &[("the show".into(), episodes::dates_from(&v, 5))]).unwrap();
+        let eps = episodes::Cache::load_for(&conn, &["the show".to_string()]).unwrap();
+        let (tvm, sdb) = (tvmaze::Cache::load(&conn).unwrap(), sportsdb::Cache::load(&conn).unwrap());
+        let (overrides, rules, manual) = (ChannelsFile::default(), groups::Rules::default(), HashSet::new());
+        let choose = Chooser { overrides: &overrides, rules: &rules, manual_titles: &manual, horizon: None, sportsdb: false, replace: false };
+        let imdb = HashMap::new();
+        let mut planner = Planner {
+            choose: &choose,
+            cache: &cache,
+            tvm: &tvm,
+            sdb: &sdb,
+            eps: &eps,
+            genres: None,
+            details: config::Details::default(),
+            imdb: &imdb,
+            imdb_min_votes: 0,
+            added: Added::default(),
+        };
+        let prog = |sub: Option<&str>| xmltv::ProgInfo {
+            channel: "A".into(),
+            start: "20240101200000 +0000".into(),
+            title: Some("The Show".into()),
+            sub_title: sub.map(String::from),
+            ..Default::default()
+        };
+        // Known by its episode title: number, its own summary, the year it aired, its minutes, first aired.
+        let (p, _, _) = planner.plan(&prog(Some("Pilot")));
+        assert_eq!(p.episode, Some((1, 1)));
+        assert_eq!(p.sub_title, None, "the source has it");
+        assert_eq!(p.desc.as_deref(), Some("A teacher learns the news."), "the episode's, not the show's");
+        assert_eq!((p.year, p.length), (Some(2008), Some(58)));
+        assert_eq!(p.tags, xmltv::TAG_REPEAT);
+        assert_eq!(p.aired.as_deref(), Some("20080120"));
+        let c = p.credits.unwrap();
+        assert_eq!((c.actors.len(), c.writers.clone()), (2, vec!["V".to_string()]));
+        assert_eq!((p.country.as_deref(), p.language.as_deref()), (Some("United States of America"), Some("English")));
+        assert_eq!(p.backdrop.as_deref(), Some("https://image.tmdb.org/t/p/w1280/w.jpg"), "next to the poster");
+        // The source has its own: nothing of those is added.
+        let own = xmltv::ProgInfo {
+            date: Some("2010".into()),
+            has_length: true,
+            has_country: true,
+            has_language: true,
+            has_desc: true,
+            desc: Some("Mine.".into()),
+            credits: vec![("actor".into(), "Me".into(), String::new())],
+            episode: Some("S01E01".into()),
+            ..prog(Some("Pilot"))
+        };
+        let (p, _, _) = planner.plan(&own);
+        assert!(p.year.is_none() && p.length.is_none() && p.country.is_none() && p.language.is_none() && p.credits.is_none());
+        assert!(p.desc.is_none() && p.episode.is_none());
+        // The episode unknown: the series' year and minutes, no episode details.
+        let (p, _, _) = planner.plan(&prog(None));
+        assert_eq!((p.episode, p.sub_title.as_deref(), p.aired.as_deref()), (None, None, None));
+        assert_eq!((p.year, p.length), (Some(2008), Some(47)));
+        // Switched off: nothing.
+        planner.details = config::Details { credits: false, year: false, length: false, episode: false, episode_desc: false, first_aired: false, backdrop: false, country: false };
+        let (p, _, _) = planner.plan(&prog(Some("Pilot")));
+        assert!(p.episode.is_none() && p.year.is_none() && p.credits.is_none() && p.backdrop.is_none() && p.aired.is_none());
+        assert_ne!(p.desc.as_deref(), Some("A teacher learns the news."));
+        assert_eq!(planner.added.details["episode_num"], 1);
     }
 
     #[test]

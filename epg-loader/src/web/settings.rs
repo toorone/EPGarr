@@ -347,6 +347,7 @@ fn setting_ok(key: &str, value: &str) -> bool {
         "refresh_hours" => value.parse::<f64>().is_ok_and(|h| (0.5..=168.0).contains(&h)),
         "logo_source" => ["iptv-org", "off"].contains(&value),
         "tmdb_background" | "imdb_ratings" | "replace_source" | "tvmaze" | "genres" | "sportsdb" | "update_check" | "setup_done" => ["0", "1"].contains(&value),
+        k if crate::config::DETAIL_KEYS.iter().any(|(d, _)| *d == k) => ["0", "1"].contains(&value),
         "sd_username" => value.len() <= 80 && !value.chars().any(char::is_control),
         "sd_password" => value.is_empty() || (value.len() == 40 && value.bytes().all(|c| c.is_ascii_hexdigit())),
         "sd_days" => value.parse::<u32>().is_ok_and(|n| (1..=21).contains(&n)),
@@ -623,6 +624,9 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <p class="hint">Free, no key needed.</p>
 <label class="check"><input type="checkbox" name="genres" value="1"{c_genres}> Add genres from the lookups (Thriller, Crime, …) as extra categories</label>
 <p class="hint">From TMDB, and TVmaze for series, in the language above. The main group stays as it is; genres the source already has are not added again.</p>
+<fieldset class="details-box"><legend>Programme details to fill in where the guide has none</legend>
+{details}</fieldset>
+<p class="hint">From TMDB, and TVmaze for series. The episode's details need TVmaze, and are added when the episode is known (by its number, its title or its description).</p>
 <label class="check"><input type="checkbox" name="sportsdb" value="1"{c_sports}> Use TheSportsDB for sports matches: posters, and LIVE at kick-off</label>
 <p class="hint">Uses the TheSportsDB key above.</p>
 </section>
@@ -717,6 +721,11 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         c_imdb = checked(on("imdb_ratings", "1", "0")),
         c_tvmaze = checked(on("tvmaze", "1", "0")),
         c_genres = checked(on("genres", "1", "0")),
+        details = crate::config::DETAIL_KEYS
+            .iter()
+            .map(|(k, label)| format!(r#"<label class="check"><input type="checkbox" name="{k}" value="1"{}> {}</label>"#, checked(on(k, "1", "0")), esc(label)))
+            .collect::<Vec<_>>()
+            .join("\n"),
         c_replace = checked(on("replace_source", "1", "0")),
         c_sports = checked(on("sportsdb", "1", "0")),
         tmdb_url = super::dash::TMDB_KEY_URL,
@@ -813,7 +822,10 @@ fn save_settings(app: &Shared, ctx: &Ctx, f: &Posted) -> Response {
     }
     kv.push(("backup_keep", keep.unwrap_or(BACKUP_DEFAULT).to_string()));
     kv.push(("logo_source", if f.has("logo_source") { "iptv-org" } else { "off" }.into()));
-    for k in ["tmdb_background", "imdb_ratings", "replace_source", "tvmaze", "genres", "sportsdb", "update_check", "allow_lan_sources"] {
+    for k in ["tmdb_background", "imdb_ratings", "replace_source", "tvmaze", "genres", "sportsdb", "update_check", "allow_lan_sources"]
+        .into_iter()
+        .chain(crate::config::DETAIL_KEYS.iter().map(|(k, _)| *k))
+    {
         kv.push((k, if f.has(k) { "1" } else { "0" }.into()));
     }
     let sk = f.get("sportsdb_key").trim().to_string();

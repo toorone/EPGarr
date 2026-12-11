@@ -19,6 +19,14 @@ update.
   up again once (in the background, at TheSportsDB's slow pace).
 
 ### When you update
+- The TMDB titles already found are looked up once more, for their cast,
+  year, running time, country, language and wide picture (with your key,
+  within each build's time budget and in the background; two requests per
+  title). Titles you identified on TMDB yourself are updated 50 per build.
+- The TVmaze shows and the episode lists are fetched once more, for the
+  year, running time, episode titles and summaries.
+- Series whose programmes already have NEW or REPEAT from the source now
+  get their episode list too (for the episode's title and summary).
 - The episode dates are fetched once more, now with the episode titles and
   summary words (in the background, about half a second per series). They
   take more room in `epg.db`: roughly 100 bytes per episode.
@@ -29,6 +37,28 @@ update.
   out of the News rules.
 
 ### Added
+- **The programme details a TV provider shows**, each only where the source
+  has none:
+  - **Cast and crew** (`<credits>`): the top 5 actors, the director and, for
+    series, who created it (as writer: XMLTV has no "creator"), from TMDB.
+  - **Year** (`<date>`): a film's release year; for a series the year the
+    episode first aired when the episode is known, else the year it started.
+  - **Running time** (`<length>`): the episode's or the film's minutes, from
+    TVmaze and TMDB.
+  - **Country and language** (`<country>`, `<language>`), from TMDB, in English.
+  - **Wide picture** (TMDB's backdrop) as a second `<icon>`, after the poster.
+  - For series whose episode is known (by its number, its title or its
+    description, from TVmaze's episode list): the **season and episode
+    number** (`<episode-num>`, both xmltv_ns and onscreen "S01E05"), the
+    **episode title** (`<sub-title>`), the **episode's own summary** as the
+    description, and **when it first aired** (`<previously-shown
+    start="20080120">` on a repeat).
+  - Each has its own switch in Settings › Artwork & info › **Programme
+    details to fill in where the guide has none** (all on).
+  - A build's details: **Details added**, per kind.
+  - The TV Guide's details panel shows the year, running time, country,
+    language and the wide picture, and the episode number, title, first
+    airing and cast as before.
 - **Genres as extra categories.** Next to the main group (which stays as it
   is), each programme gets its match's genres as more `<category>` elements:
   TMDB's (Thriller, Crime, Comedy, …), and TVmaze's for series (also

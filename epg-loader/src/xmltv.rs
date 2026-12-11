@@ -53,6 +53,10 @@ pub struct ProgInfo {
     pub aired: Option<String>,
     /// <credits>: (kind, name, role), e.g. ("actor", "Tom Selleck", "Frank Reagan").
     pub credits: Vec<(String, String, String)>,
+    /// Has a <length>, <country>, <language> already.
+    pub has_length: bool,
+    pub has_country: bool,
+    pub has_language: bool,
 }
 
 /// The most people kept from a programme's <credits> for the TV Guide.
@@ -115,11 +119,64 @@ pub struct ProgPlan {
     pub tags: u8,
     /// Genres from the lookups, added as more <category> elements after `category`.
     pub genres: Vec<String>,
+    /// <sub-title>: the episode's title.
+    pub sub_title: Option<String>,
+    /// The episode: (season, episode), both from 1. Written as xmltv_ns and onscreen <episode-num>.
+    pub episode: Option<(u32, u32)>,
+    /// <credits>
+    pub credits: Option<Credits>,
+    /// <date>: the year.
+    pub year: Option<i32>,
+    /// <length units="minutes">
+    pub length: Option<u32>,
+    /// <country> and <language>
+    pub country: Option<String>,
+    pub language: Option<String>,
+    /// The wide picture, as an <icon> after the poster.
+    pub backdrop: Option<String>,
+    /// With TAG_REPEAT: <previously-shown start="YYYYMMDD">.
+    pub aired: Option<String>,
+}
+
+/// Cast and crew to add.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Credits {
+    pub directors: Vec<String>,
+    pub actors: Vec<String>,
+    /// Who created the series: written as <writer>, XMLTV has no creator.
+    pub writers: Vec<String>,
+}
+
+impl Credits {
+    /// As the TV Guide keeps them: [kind, name, role].
+    pub fn list(&self) -> Vec<(String, String, String)> {
+        let each = |kind: &str, v: &[String]| v.iter().map(|n| (kind.to_string(), n.clone(), String::new())).collect::<Vec<_>>();
+        [each("director", &self.directors), each("actor", &self.actors), each("writer", &self.writers)].concat()
+    }
+}
+
+/// "S01E05", as the TV Guide shows it.
+pub fn onscreen(season: u32, episode: u32) -> String {
+    format!("S{season:02}E{episode:02}")
 }
 
 impl ProgPlan {
     fn has_additions(&self) -> bool {
-        self.desc.is_some() || self.category.is_some() || !self.genres.is_empty() || self.icon.is_some() || self.rating.is_some() || self.star.is_some() || self.tags != 0
+        self.desc.is_some()
+            || self.category.is_some()
+            || !self.genres.is_empty()
+            || self.icon.is_some()
+            || self.rating.is_some()
+            || self.star.is_some()
+            || self.tags != 0
+            || self.sub_title.is_some()
+            || self.episode.is_some()
+            || self.credits.is_some()
+            || self.year.is_some()
+            || self.length.is_some()
+            || self.country.is_some()
+            || self.language.is_some()
+            || self.backdrop.is_some()
     }
 }
 
@@ -230,6 +287,9 @@ fn note_child(top: &mut Top, e: &BytesStart) {
                 }
             }
             b"episode-num" => p.is_tv = true,
+            b"length" => p.has_length = true,
+            b"country" => p.has_country = true,
+            b"language" => p.has_language = true,
             _ => {}
         },
         Top::Other => {}
@@ -294,7 +354,7 @@ fn finish_child(top: &mut Top, name: &[u8], text: &str) {
 }
 
 /// "S01E05" or "E05", as `episode_label` makes them.
-fn is_season_episode(s: &str) -> bool {
+pub fn is_season_episode(s: &str) -> bool {
     let b = s.as_bytes();
     (b.first() == Some(&b'S') || b.first() == Some(&b'E')) && b.len() >= 3 && b[1].is_ascii_digit() && s.contains('E')
 }
@@ -439,8 +499,23 @@ fn write_text_el<T: Write>(w: &mut Writer<T>, name: &str, text: &str) -> Result<
 }
 
 fn write_prog_additions<T: Write>(w: &mut Writer<T>, p: &ProgPlan) -> Result<()> {
+    if let Some(s) = &p.sub_title {
+        write_text_el(w, "sub-title", s)?;
+    }
     if let Some(d) = &p.desc {
         write_text_el(w, "desc", d)?;
+    }
+    if let Some(c) = &p.credits {
+        w.write_event(Event::Start(BytesStart::new("credits")))?;
+        for (kind, list) in [("director", &c.directors), ("actor", &c.actors), ("writer", &c.writers)] {
+            for n in list {
+                write_text_el(w, kind, n)?;
+            }
+        }
+        w.write_event(Event::End(BytesEnd::new("credits")))?;
+    }
+    if let Some(y) = p.year {
+        write_text_el(w, "date", &y.to_string())?;
     }
     if let Some(c) = &p.category {
         write_text_el(w, "category", c)?;
@@ -448,8 +523,33 @@ fn write_prog_additions<T: Write>(w: &mut Writer<T>, p: &ProgPlan) -> Result<()>
     for g in &p.genres {
         write_text_el(w, "category", g)?;
     }
+    if let Some(l) = &p.language {
+        write_text_el(w, "language", l)?;
+    }
+    if let Some(m) = p.length {
+        let mut el = BytesStart::new("length");
+        el.push_attribute(("units", "minutes"));
+        w.write_event(Event::Start(el))?;
+        w.write_event(Event::Text(BytesText::new(&m.to_string())))?;
+        w.write_event(Event::End(BytesEnd::new("length")))?;
+    }
     if let Some(i) = &p.icon {
         write_icon(w, i)?;
+    }
+    if let Some(b) = &p.backdrop {
+        write_icon(w, b)?;
+    }
+    if let Some(c) = &p.country {
+        write_text_el(w, "country", c)?;
+    }
+    if let Some((s, e)) = p.episode {
+        for (system, value) in [("xmltv_ns", format!("{}.{}.", s.saturating_sub(1), e.saturating_sub(1))), ("onscreen", onscreen(s, e))] {
+            let mut el = BytesStart::new("episode-num");
+            el.push_attribute(("system", system));
+            w.write_event(Event::Start(el))?;
+            w.write_event(Event::Text(BytesText::new(&value)))?;
+            w.write_event(Event::End(BytesEnd::new("episode-num")))?;
+        }
     }
     if let Some((system, value)) = &p.rating {
         let mut el = BytesStart::new("rating");
@@ -467,7 +567,11 @@ fn write_prog_additions<T: Write>(w: &mut Writer<T>, p: &ProgPlan) -> Result<()>
     }
     for (bit, name) in [(TAG_LIVE, "live"), (TAG_REPEAT, "previously-shown"), (TAG_PREMIERE, "premiere"), (TAG_NEW, "new")] {
         if p.tags & bit != 0 {
-            w.write_event(Event::Empty(BytesStart::new(name)))?;
+            let mut el = BytesStart::new(name);
+            if let (TAG_REPEAT, Some(a)) = (bit, &p.aired) {
+                el.push_attribute(("start", a.as_str()));
+            }
+            w.write_event(Event::Empty(el))?;
         }
     }
     Ok(())
@@ -734,6 +838,47 @@ mod tests {
         assert!(p1.has_icon && p1.has_rating && p1.has_desc);
         assert_eq!(tag_list(p1.tags).as_deref(), Some("New,Premiere"), "tags from the lookups are written");
         assert!(text.contains("<rating system=\"VCHIP\"><value>TV-PG</value></rating>"));
+    }
+
+    #[test]
+    fn details_are_written_as_xmltv() {
+        let xml = br#"<tv><channel id="A"><display-name>A</display-name></channel>
+<programme start="20240101000000 +0000" channel="A"><title>The Show</title><icon src="https://x/p.jpg"/></programme></tv>"#;
+        let plan = ProgPlan {
+            sub_title: Some("Pilot".into()),
+            desc: Some("A teacher.".into()),
+            episode: Some((1, 5)),
+            credits: Some(Credits { directors: vec!["D".into()], actors: vec!["A1".into(), "A2".into()], writers: vec!["V".into()] }),
+            year: Some(2008),
+            length: Some(47),
+            country: Some("United States of America".into()),
+            language: Some("English".into()),
+            backdrop: Some("https://x/wide.jpg".into()),
+            tags: TAG_REPEAT,
+            aired: Some("20080120".into()),
+            ..Default::default()
+        };
+        let out = rewrite(xml, &HashMap::new(), &[plan]).unwrap();
+        let text = String::from_utf8(out.clone()).unwrap();
+        for part in [
+            "<sub-title>Pilot</sub-title>",
+            "<credits><director>D</director><actor>A1</actor><actor>A2</actor><writer>V</writer></credits>",
+            "<date>2008</date>",
+            "<language>English</language>",
+            "<length units=\"minutes\">47</length>",
+            "<icon src=\"https://x/wide.jpg\"/>",
+            "<country>United States of America</country>",
+            "<episode-num system=\"xmltv_ns\">0.4.</episode-num><episode-num system=\"onscreen\">S01E05</episode-num>",
+            "<previously-shown start=\"20080120\"/>",
+        ] {
+            assert!(text.contains(part), "{part} in {text}");
+        }
+        assert!(text.find("https://x/p.jpg") < text.find("https://x/wide.jpg"), "the wide picture comes after the poster");
+        let p = &scan(&out).unwrap().programmes[0];
+        assert_eq!(p.icon.as_deref(), Some("https://x/p.jpg"));
+        assert_eq!((p.sub_title.as_deref(), p.episode.as_deref(), p.aired.as_deref()), (Some("Pilot"), Some("S01E05"), Some("20080120")));
+        assert_eq!(p.credits.len(), 4);
+        assert!(p.has_length && p.has_country && p.has_language && p.is_tv);
     }
 
     #[test]

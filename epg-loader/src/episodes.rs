@@ -104,11 +104,9 @@ fn number_in_desc(desc: &str) -> Option<(u32, u32)> {
 }
 
 /// What a programme wants dates for: (normalised series title, title as written, which episode).
-/// It needs a season and episode number, or else an episode title.
+/// It needs a season and episode number, or else an episode title or a description. (Also when
+/// the source has its own NEW or REPEAT: the episode's title, summary and first airing are wanted too.)
 pub fn wants(p: &ProgInfo) -> Option<(String, String, Which)> {
-    if p.tags & AIRING_TAGS != 0 {
-        return None;
-    }
     let title = p.title.as_deref()?.trim();
     let norm = normalize_words(title);
     if norm.chars().count() < 2 {
@@ -176,7 +174,68 @@ pub struct Dates {
     pub names: HashMap<String, (u32, u32)>,
     /// (season, episode) -> the telling words of its summary.
     pub words: HashMap<(u32, u32), Vec<String>>,
+    /// (season, episode) -> its title, summary and minutes, as TVmaze writes them.
+    pub info: HashMap<(u32, u32), EpInfo>,
     pub fetched_at: i64,
+}
+
+/// The tags for a programme that is this episode (0 when the source has its own).
+pub fn tags_of(p: &ProgInfo, ep: Option<&Episode>, start: Option<i64>) -> u8 {
+    if p.tags & AIRING_TAGS != 0 {
+        return 0;
+    }
+    match (ep, start) {
+        (Some(ep), Some(start)) => tags_for(start, ep.aired, ep.approx, ep.season, ep.episode),
+        _ => 0,
+    }
+}
+
+impl Episode<'_> {
+    /// The day it first aired, as XMLTV writes it ("20080120"): TVmaze's day where it was
+    /// shown, else the day in UTC.
+    pub fn aired_day(&self) -> Option<String> {
+        if let Some(d) = self.info.map(|i| i.airdate.as_str()).filter(|d| d.len() == 10 && parse_day(d).is_some()) {
+            return Some(d.replace('-', ""));
+        }
+        if self.aired <= 0 {
+            return None;
+        }
+        let (y, m, d) = timeutil::civil_from_days(self.aired.div_euclid(86_400));
+        Some(format!("{y:04}{m:02}{d:02}"))
+    }
+
+    pub fn aired_year(&self) -> Option<i32> {
+        self.aired_day()?.get(..4)?.parse().ok()
+    }
+}
+
+/// One episode as TVmaze describes it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EpInfo {
+    pub name: String,
+    pub summary: String,
+    pub runtime: Option<u32>,
+    /// "2008-01-20": the day it aired where it was shown.
+    pub airdate: String,
+}
+
+/// An episode's summary is kept up to this many characters.
+const SUMMARY_MAX: usize = 300;
+
+/// Text for one field of a line: no tabs or line breaks.
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The episode a programme is, found in the dates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Episode<'a> {
+    pub season: u32,
+    pub episode: u32,
+    /// First aired (Unix time); `approx`: only the day was known.
+    pub aired: i64,
+    pub approx: bool,
+    pub info: Option<&'a EpInfo>,
 }
 
 impl Dates {
@@ -190,7 +249,11 @@ impl Dates {
             .map(|((s, e), (t, approx))| {
                 let name = by_ep.get(&(*s, *e)).copied().unwrap_or("");
                 let words = self.words.get(&(*s, *e)).map(|w| w.join(" ")).unwrap_or_default();
-                format!("{s}.{e}={}{t}\t{name}\t{words}", if *approx { "~" } else { "" })
+                let (title, summary, minutes, day) = match self.info.get(&(*s, *e)) {
+                    Some(i) => (one_line(&i.name), one_line(&i.summary), i.runtime.map(|m| m.to_string()).unwrap_or_default(), one_line(&i.airdate)),
+                    None => Default::default(),
+                };
+                format!("{s}.{e}={}{t}\t{name}\t{words}\t{title}\t{summary}\t{minutes}\t{day}", if *approx { "~" } else { "" })
             })
             .collect::<Vec<_>>()
             .join("\n")
@@ -201,10 +264,16 @@ impl Dates {
         // Lines with names; the first version kept only "2.5=1700000000" separated by spaces.
         let items: Vec<&str> = if text.contains('\t') || text.contains('\n') { text.lines().collect() } else { text.split_whitespace().collect() };
         for x in items {
-            let mut parts = x.splitn(3, '\t');
+            let mut parts = x.splitn(7, '\t');
             let head = parts.next().unwrap_or("");
             let name = parts.next().unwrap_or("");
             let words: Vec<String> = parts.next().unwrap_or("").split_whitespace().map(String::from).collect();
+            let info = EpInfo {
+                name: parts.next().unwrap_or("").to_string(),
+                summary: parts.next().unwrap_or("").to_string(),
+                runtime: parts.next().and_then(|m| m.trim().parse().ok()),
+                airdate: parts.next().unwrap_or("").trim().to_string(),
+            };
             let Some((se, t)) = head.split_once('=') else { continue };
             let Some((s, e)) = se.split_once('.') else { continue };
             let (approx, t) = match t.strip_prefix('~') {
@@ -218,6 +287,9 @@ impl Dates {
             }
             if !words.is_empty() {
                 d.words.insert((s, e), words);
+            }
+            if info != EpInfo::default() {
+                d.info.insert((s, e), info);
             }
         }
         d
@@ -303,25 +375,24 @@ impl Cache {
         Cache { entries, index }
     }
 
-    /// The tags to add to this programme, from the dates (0 when there is nothing to say).
-    pub fn tags(&self, p: &ProgInfo, start: Option<i64>) -> u8 {
-        let (Some((norm, _, which)), Some(start)) = (wants(p), start) else { return 0 };
-        let Some(d) = self.entries.get(&norm).filter(|d| d.found) else { return 0 };
+    /// The episode this programme is, when it can be told: by its number, its episode title or its description.
+    pub fn episode(&self, p: &ProgInfo) -> Option<Episode<'_>> {
+        let (norm, _, which) = wants(p)?;
+        let d = self.entries.get(&norm).filter(|d| d.found)?;
         let (s, e) = match which {
             Which::Number(s, e) => (s, e),
-            Which::Name(n) => match d.names.get(&n) {
-                Some(&k) => k,
-                None => return 0,
-            },
-            Which::Desc(words) => match self.index.get(&norm).and_then(|i| i.find(&words)) {
-                Some(k) => k,
-                None => return 0,
-            },
+            Which::Name(n) => *d.names.get(&n)?,
+            Which::Desc(words) => self.index.get(&norm)?.find(&words)?,
         };
-        match d.episodes.get(&(s, e)) {
-            Some(&(aired, approx)) => tags_for(start, aired, approx, s, e),
-            None => 0,
-        }
+        let &(aired, approx) = d.episodes.get(&(s, e))?;
+        Some(Episode { season: s, episode: e, aired, approx, info: d.info.get(&(s, e)) })
+    }
+
+    /// The tags to add to this programme, from the dates (0 when there is nothing to say, or
+    /// the source has its own).
+    #[cfg(test)]
+    pub fn tags(&self, p: &ProgInfo, start: Option<i64>) -> u8 {
+        tags_of(p, self.episode(p).as_ref(), start)
     }
 }
 
@@ -374,13 +445,24 @@ pub fn dates_from(v: &Value, now: i64) -> Dates {
     let names = names.into_iter().filter(|(_, (_, count))| *count == 1).map(|(n, (k, _))| (n, k)).collect();
     // Summary words, without those in more than a tenth of the episodes (they tell none apart).
     let mut words: HashMap<(u32, u32), Vec<String>> = HashMap::new();
+    let mut info: HashMap<(u32, u32), EpInfo> = HashMap::new();
     for ep in v.pointer("/_embedded/episodes").and_then(Value::as_array).into_iter().flatten() {
         let (Some(s), Some(e)) = (ep["season"].as_u64(), ep["number"].as_u64()) else { continue };
         let key = (s as u32, e as u32);
-        if episodes.contains_key(&key) && !words.contains_key(&key) {
-            let w = desc_words(ep["summary"].as_str().unwrap_or(""));
+        if episodes.contains_key(&key) && !info.contains_key(&key) {
+            let summary = crate::tvmaze::strip_html(ep["summary"].as_str().unwrap_or(""));
+            let w = desc_words(&summary);
             if !w.is_empty() {
                 words.insert(key, w);
+            }
+            let i = EpInfo {
+                name: one_line(ep["name"].as_str().unwrap_or("")),
+                summary: one_line(&crate::tmdb::short_desc(&summary, SUMMARY_MAX)),
+                runtime: ep["runtime"].as_u64().filter(|&m| (1..=1000).contains(&m)).map(|m| m as u32),
+                airdate: ep["airdate"].as_str().filter(|d| parse_day(d).is_some()).unwrap_or("").to_string(),
+            };
+            if i != EpInfo::default() {
+                info.insert(key, i);
             }
         }
     }
@@ -396,7 +478,7 @@ pub fn dates_from(v: &Value, now: i64) -> Dates {
         .map(|(k, ws)| (*k, ws.iter().filter(|w| df[w.as_str()] <= common).take(WORDS_PER_EPISODE).cloned().collect::<Vec<_>>()))
         .filter(|(_, ws)| !ws.is_empty())
         .collect();
-    Dates { found: !episodes.is_empty(), episodes, names, words: keep, fetched_at: now }
+    Dates { found: !episodes.is_empty(), episodes, names, words: keep, info, fetched_at: now }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -463,7 +545,7 @@ pub fn set_wanted(conn: &Connection, guide_id: i64, wanted: &HashMap<String, (St
 }
 
 enum Answer {
-    Dates(Dates),
+    Dates(Box<Dates>),
     Limited,
 }
 
@@ -477,13 +559,13 @@ async fn lookup(client: &reqwest::Client, url: &str, query: &str) -> Result<Answ
         .await
         .map_err(|e| anyhow!("TVmaze episodes: {}", e.without_url()))?;
     match r.status().as_u16() {
-        404 => Ok(Answer::Dates(Dates { found: false, fetched_at: now, ..Default::default() })),
+        404 => Ok(Answer::Dates(Box::new(Dates { found: false, fetched_at: now, ..Default::default() }))),
         429 => Ok(Answer::Limited),
         s if !(200..300).contains(&s) => bail!("TVmaze episodes: HTTP {s}"),
         _ => {
             let body = r.bytes().await.map_err(|e| anyhow!("TVmaze episodes: {}", e.without_url()))?;
             let v: Value = serde_json::from_slice(&body).map_err(|e| anyhow!("TVmaze episodes: {e}"))?;
-            Ok(Answer::Dates(dates_from(&v, now)))
+            Ok(Answer::Dates(Box::new(dates_from(&v, now))))
         }
     }
 }
@@ -519,7 +601,7 @@ pub async fn run(conn: &Connection, dir: &Path, url: &str, cancel: &AtomicBool) 
                 fails = 0;
                 done += 1;
                 found += d.found as usize;
-                batch.push((norm, d));
+                batch.push((norm, *d));
             }
             Ok(Answer::Limited) => {}
             Err(e) => {
@@ -580,8 +662,10 @@ mod tests {
         assert_eq!(wants(&both).map(|w| w.2), Some(Which::Number(1, 1)));
         assert_eq!(wants(&ProgInfo { title: Some("The Show".into()), ..Default::default() }), None);
         assert_eq!(wants(&named("The Show")), None);
-        // Tags from the source win.
-        assert_eq!(wants(&ProgInfo { tags: TAG_NEW, ..named("Pilot") }), None);
+        // With the source's own NEW the episode is still wanted (for its title, summary, …), its tags are not.
+        let tagged = ProgInfo { tags: TAG_NEW, ..named("Pilot") };
+        assert!(wants(&tagged).is_some());
+        assert_eq!(tags_of(&tagged, None, Some(0)), 0);
     }
 
     #[test]
@@ -654,7 +738,8 @@ mod tests {
     #[test]
     fn reads_tvmaze_episodes_and_keeps_them() {
         let v = json!({ "name": "The Show", "_embedded": { "episodes": [
-            { "season": 1, "number": 1, "name": "Pilot", "airdate": "2008-01-20", "airstamp": "2008-01-21T03:00:00+00:00" },
+            { "season": 1, "number": 1, "name": "Pilot", "airdate": "2008-01-20", "airstamp": "2008-01-21T03:00:00+00:00", "runtime": 58,
+              "summary": "<p>A chemistry\tteacher\nlearns he has cancer.</p>" },
             { "season": 1, "number": 2, "name": "Cat's in the Bag...", "airdate": "2008-01-27", "airstamp": "2008-01-27T22:00:00-05:00" },
             { "season": 2, "number": 1, "name": "Part 1", "airdate": "2009-03-08", "airstamp": null },
             { "season": 2, "number": 2, "name": "Part 1", "airdate": "", "airstamp": null },
@@ -695,6 +780,21 @@ mod tests {
         assert_eq!(cache.tags(&named("Part 1"), Some(s11)), 0);
         assert_eq!(cache.tags(&named("Not an episode"), Some(s11)), 0);
         assert_eq!(cache.tags(&named("The Show"), Some(s11)), 0);
+
+        // The episode itself: its title, summary (one line, no markup), minutes and the day it aired there.
+        let ep = cache.episode(&named("Pilot")).unwrap();
+        assert_eq!((ep.season, ep.episode), (1, 1));
+        let i = ep.info.unwrap();
+        assert_eq!((i.name.as_str(), i.summary.as_str(), i.runtime), ("Pilot", "A chemistry teacher learns he has cancer.", Some(58)));
+        assert_eq!(ep.aired_day().as_deref(), Some("20080120"), "TVmaze's day, not the UTC one (the 21st)");
+        assert_eq!(ep.aired_year(), Some(2008));
+        // Without TVmaze's day, the day in UTC.
+        let bare = Episode { season: 1, episode: 1, aired: day(2009, 3, 8) + 12 * 3600, approx: true, info: None };
+        assert_eq!(bare.aired_day().as_deref(), Some("20090308"));
+        // The source's own NEW: the episode is still known, it just gets no tags.
+        let tagged = ProgInfo { tags: TAG_NEW, ..named("Pilot") };
+        assert!(cache.episode(&tagged).is_some());
+        assert_eq!(tags_of(&tagged, cache.episode(&tagged).as_ref(), Some(s11)), 0);
     }
 
     #[test]

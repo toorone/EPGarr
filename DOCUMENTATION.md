@@ -50,6 +50,9 @@ It adds:
 | Groups nothing else gives | TVmaze (show type and genres) |
 | Star ratings | IMDb |
 | One main category for each programme | the source itself, TMDB, or the title |
+| Genres (Thriller, Crime, …) as extra categories | TMDB, and TVmaze for series |
+| Cast and crew, year, running time, country, language, a wide picture | TMDB, and TVmaze for series |
+| A known episode's number, title, own summary and first airing | TVmaze (episode list) |
 
 **Programmes:** every programme is looked up (except filler; news and sports are not looked up on TMDB), also when the source has its own poster or age rating. What a service finds **replaces** the source's poster, age rating and star rating; where no service finds anything, the source's stays. The source's own **descriptions and categories are always kept**: a description is only added where there is none, and the main category is added next to the source's own. With **Look up every programme…** off in Settings › Artwork & info, only what the source is missing is filled in.
 
@@ -218,7 +221,7 @@ A programme that already has LIVE, NEW, REPEAT or PREMIERE from its source keeps
 
 ### Programme details
 
-Click a programme: poster, title, tags, episode (season and episode, e.g. S04E07, when the guide has them), time, **First aired** (when the guide says when it was first shown), channel, age rating, IMDb stars, categories, description, the **cast and crew** (Cast with the characters, Host, Director, Writer, Producer, from the guide's `<credits>`), and on which service it was found. Esc or × closes it.
+Click a programme: poster, title, tags, episode (season and episode, e.g. S04E07) and episode title, the year, running time, country and language, time, **First aired** (when it was first shown), channel, age rating, IMDb stars, categories, description, the wide picture, the **cast and crew** (Cast with the characters, Host, Director, Writer, Producer), and on which service it was found. Each of these comes from the guide, or from the services where the guide has none (see [Programme details](#programme-details-from-the-services)). Esc or × closes it.
 
 ### Identify: pick the right title yourself (admins)
 
@@ -393,6 +396,7 @@ The sections are tabs across the top: **Guides** (your guides: see [Guides](#gui
 | Look up every programme and use what the services find, even when the source has its own poster or rating | on | Off: only what the source is missing is filled in. The source's own descriptions and categories are always kept. Guides from Schedules Direct always keep their own (as if off). |
 | Add IMDb star ratings | on | e.g. 7.8/10, for titles with at least 50 votes. IMDb data is for personal, non-commercial use. |
 | Add genres from the lookups | on | The match's genres as extra categories (see [Categories](#13-categories-groups)) |
+| Programme details to fill in where the guide has none | all on | Cast and crew; Year; Running time; Season and episode number, and the episode title; The episode's own description; When the episode first aired; Wide picture, as a second image; Country and language. See [Programme details](#programme-details-from-the-services). |
 | Use TVmaze | on | For series TMDB has no match or no poster for, groups nothing else gives, and the episode dates for NEW, REPEAT and PREMIERE |
 | Use TheSportsDB | on | Posters for sports matches, and LIVE at their kick-off |
 
@@ -474,7 +478,27 @@ tv-logos is searched in the channel's country (the end of its id, like `BBCOne.u
 
 For programmes with an episode number that TMDB has no match, or no poster, for. Poster (it replaces the source's), and a description if there is none; other programmes without a description get the summary of the show when its name is the title. Also for titles nothing gives a group: the show's type and genres give one (see [Categories](#13-categories-groups)). Kept 30 days (not found: 14). One guide at a time, about two requests a second.
 
-**Episode dates.** For series whose programmes have a season and episode number, an episode title or (for titles known as TV shows) a description, but no NEW or REPEAT from the source, the list of episodes with their titles, the telling words of their summaries and the time each first aired (one request per series), for the tags (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**, next to TMDB; when they are in, the guides are rebuilt at once (without waiting for TMDB). Kept 7 days (series get new episodes; not found: 14). The first time this takes about half a second per series; the Log tab shows the progress ("Episode dates: …"). It needs **Keep looking up … in the background** on.
+**Episode dates.** For series whose programmes have a season and episode number, an episode title or (for titles known as TV shows) a description, the list of episodes with their titles, summaries, minutes and the time each first aired (one request per series), for the tags and the [episode details](#programme-details-from-the-services) (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**, next to TMDB; when they are in, the guides are rebuilt at once (without waiting for TMDB). Kept 7 days (series get new episodes; not found: 14). The first time this takes about half a second per series; the Log tab shows the progress ("Episode dates: …"). It needs **Keep looking up … in the background** on.
+
+### Programme details from the services
+
+What a TV provider's guide shows, added **only where the source has none** (also with **Look up every programme…** on), each with its own switch in Settings › Artwork & info:
+
+| Detail | XMLTV | From |
+|---|---|---|
+| Cast and crew | `<credits>`: up to 5 `<actor>`, the `<director>`, and for series who created it as `<writer>` (XMLTV has no "creator") | TMDB (only when the source has no `<credits>` at all) |
+| Year | `<date>2008</date>` | A film's release year. A series: the year the episode first aired when it is known, else the year the series started (TMDB, else TVmaze) |
+| Running time | `<length units="minutes">47</length>` | The episode's minutes (TVmaze), a film's (TMDB), else a series' usual length (TVmaze, then TMDB) |
+| Country and language | `<country>`, `<language>` | TMDB: the first production country and the original language, in English ("United States of America", "English") |
+| Wide picture | a second `<icon>`, after the poster | TMDB's backdrop (1280 pixels wide). Only next to a poster (the source's or EPGarr's) |
+| Season and episode | `<episode-num system="xmltv_ns">0.4.</episode-num>` and `<episode-num system="onscreen">S01E05</episode-num>` | The known episode (when the source has no season and episode number) |
+| Episode title | `<sub-title>` | The known episode |
+| The episode's own description | `<desc>` | The known episode's summary (up to 300 characters), before the show's |
+| First aired | `<previously-shown start="20080120"/>` | The known episode's air date, where it was shown. Only on programmes that get REPEAT |
+
+**The episode is known** when TVmaze's episode list for the series has it: by the source's season and episode number, else by the episode title, else by the description (see [Episode dates](#tvmaze)). That needs **Use TVmaze** and the background lookups on. Guides without episode numbers depend on the title or description match, so only part of their airings get episode details; the show-level details cover nearly every matched programme.
+
+TMDB's cast, year and the like come from the same details request that gives the age rating (no extra requests), kept as long as the rest of the match. A build's details show how many of each were added (**Details added**).
 
 ### TheSportsDB
 

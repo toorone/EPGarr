@@ -179,7 +179,7 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
         let row = conn
             .query_row(
                 "SELECT p.id, p.channel_pos, p.start, p.stop, p.title, p.sub_title, p.episode, p.descr, p.icon, p.rating,
-                        p.categories, p.group_name, c.name, c.logo, p.star, p.tags, p.aired, p.credits
+                        p.categories, p.group_name, c.name, c.logo, p.star, p.tags, p.aired, p.credits, p.more
                  FROM guide_programmes p JOIN guide_channels c ON c.pos = p.channel_pos AND c.guide_id = p.guide_id
                  WHERE p.id = ?1",
                 params![id],
@@ -195,6 +195,7 @@ fn feed(conn: &Connection, gid: i64, q: &HashMap<String, String>) -> anyhow::Res
                         "tags": r.get::<_, Option<String>>(15)?,
                         "aired": r.get::<_, Option<String>>(16)?.and_then(|d| aired_date(&d)),
                         "credits": r.get::<_, Option<String>>(17)?.and_then(|c| serde_json::from_str::<Value>(&c).ok()).unwrap_or(json!([])),
+                        "more": r.get::<_, Option<String>>(18)?.and_then(|c| serde_json::from_str::<Value>(&c).ok()).unwrap_or(json!({})),
                     }))
                 },
             )

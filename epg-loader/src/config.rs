@@ -54,6 +54,8 @@ pub struct Config {
     pub tvmaze: bool,
     /// Add the matches' genres (Thriller, Crime, …) as extra categories.
     pub genres: bool,
+    /// Which programme details to fill in where the source has none.
+    pub details: Details,
     pub tvmaze_url: String,
     /// Seconds of TVmaze lookups per build; the background lookups do the rest.
     pub tvmaze_time_budget: u64,
@@ -75,6 +77,45 @@ pub struct Config {
     /// The data dir: epg.db, rules.toml, build.lock, cache/.
     pub base_dir: PathBuf,
 }
+
+/// Programme details filled in where the source has none, each with its own switch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Details {
+    /// <credits>: the top actors, the director and the creator (TMDB).
+    pub credits: bool,
+    /// <date>: the year.
+    pub year: bool,
+    /// <length>: the running time.
+    pub length: bool,
+    /// <episode-num> and <sub-title> of a known episode.
+    pub episode: bool,
+    /// The episode's own summary as <desc>.
+    pub episode_desc: bool,
+    /// <previously-shown start="…">: when the episode was first shown.
+    pub first_aired: bool,
+    /// The wide picture (TMDB backdrop) as a second <icon>.
+    pub backdrop: bool,
+    /// <country> and <language>.
+    pub country: bool,
+}
+
+impl Default for Details {
+    fn default() -> Self {
+        Details { credits: true, year: true, length: true, episode: true, episode_desc: true, first_aired: true, backdrop: true, country: true }
+    }
+}
+
+/// The settings keys of the details switches, with their labels, for the Settings page.
+pub const DETAIL_KEYS: [(&str, &str); 8] = [
+    ("add_credits", "Cast and crew (top 5 actors, director, creator)"),
+    ("add_year", "Year"),
+    ("add_length", "Running time"),
+    ("add_episode", "Season and episode number, and the episode title"),
+    ("add_episode_desc", "The episode's own description"),
+    ("add_first_aired", "When the episode first aired"),
+    ("add_backdrop", "Wide picture, as a second image"),
+    ("add_country", "Country and language"),
+];
 
 impl Default for Config {
     fn default() -> Self {
@@ -98,6 +139,7 @@ impl Default for Config {
             replace_source: true,
             tvmaze: true,
             genres: true,
+            details: Details::default(),
             tvmaze_url: "https://api.tvmaze.com/singlesearch/shows".into(),
             tvmaze_time_budget: 60,
             sportsdb: true,
@@ -148,6 +190,19 @@ impl Config {
             genres: match get("genres") {
                 Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),
                 None => d.genres,
+            },
+            details: {
+                let on = |k: &str| get(k).is_none_or(|v| !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+                Details {
+                    credits: on("add_credits"),
+                    year: on("add_year"),
+                    length: on("add_length"),
+                    episode: on("add_episode"),
+                    episode_desc: on("add_episode_desc"),
+                    first_aired: on("add_first_aired"),
+                    backdrop: on("add_backdrop"),
+                    country: on("add_country"),
+                }
             },
             tvmaze: match get("tvmaze") {
                 Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),
