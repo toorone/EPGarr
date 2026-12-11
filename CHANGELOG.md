@@ -8,14 +8,29 @@ update.
 
 ### Fixed
 - **"error: saving the TMDB cache: database is locked"** when the background
-  lookups saved while guides were being built (right after an update or a
-  restart, for instance). A save that had read anything first failed at once
-  when a build wrote in between, without waiting. Every save now takes the
-  database's write lock at its start and waits for a build (up to a minute,
-  was 15 seconds, for large guides). Results were not lost before either: the
-  ones not saved stay and are saved with the next ones; the log now says so
-  ("TMDB cache: saved now, nothing was lost"), and the last save of a run is
-  tried three times.
+  lookups saved while guides were being built (right after an update, when
+  every guide rebuilds and every title is looked up again). Three changes:
+  - **Saves wait their turn.** Every save now takes the database's write lock
+    at its start. Before, a save that had read anything first failed at once
+    when a build wrote in between, without waiting at all. The wait is now up
+    to a minute (was 15 seconds).
+  - **Background saves try again instead of failing.** TMDB, TVmaze, episode
+    dates, TheSportsDB, genre names, IMDb ratings and the cache cleanup: when
+    the database stays busy, they wait 5, 15, 30 and 60 seconds and try again.
+    Results found in the meantime are kept and saved with the next ones. The
+    log gets one plain line ("TMDB cache: the database is busy (a guide is
+    being saved); kept, saved with the next ones", then "saved; nothing was
+    lost"), not an error.
+  - **Builds hold the database for seconds, not minutes.** A guide's
+    programmes are written about 20,000 at a time, a few channels per
+    transaction, so lookups and other guides get in between. Each channel
+    shows either its old or its new programmes, never none. When the guide's
+    channel list changed, it is still written in one go, so no channel shows
+    another's programmes. The IMDb ratings (over a million) are loaded 50,000
+    at a time into a new table and swapped in at the end; the old ones stay in
+    use until then. And the clean-up of the database's write-ahead file after
+    a build no longer holds off every writer until all readers are done; the
+    file is cut back to 64 MB after each checkpoint instead.
 
 ## 0.15.26 — 2026-12-11: provider-style details, genres, cache cleanup
 

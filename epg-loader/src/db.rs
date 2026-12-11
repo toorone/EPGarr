@@ -291,6 +291,75 @@ pub fn write_tx(conn: &Connection) -> rusqlite::Result<rusqlite::Transaction<'_>
     rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
 }
 
+/// Is this "database is locked" / "database is busy": another writer held it past the busy timeout.
+pub fn is_busy(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        matches!(
+            c.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::SqliteFailure(f, _))
+                if matches!(f.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+        )
+    })
+}
+
+/// Waits between tries when the database stays busy (each try already waits the busy timeout).
+pub const BUSY_BACKOFF: [u64; 4] = [5, 15, 30, 60];
+
+/// Run a save, trying again with growing waits while the database is busy (a large guide being
+/// written). One line is logged for the first retry, not an error; other errors return at once.
+pub async fn retry_busy<T>(what: &str, mut f: impl FnMut() -> Result<T>) -> Result<T> {
+    retry_busy_with(what, &BUSY_BACKOFF.map(Duration::from_secs), &mut f).await
+}
+
+async fn retry_busy_with<T>(what: &str, waits: &[Duration], f: &mut impl FnMut() -> Result<T>) -> Result<T> {
+    for (i, wait) in waits.iter().enumerate() {
+        match f() {
+            Err(e) if is_busy(&e) => {
+                if i == 0 {
+                    println!("{what}: the database is busy (a guide is being saved); trying again shortly");
+                }
+                tokio::time::sleep(*wait).await;
+            }
+            r => {
+                if i > 0 && r.is_ok() {
+                    println!("{what}: saved");
+                }
+                return r;
+            }
+        }
+    }
+    f()
+}
+
+/// For saves that happen every so often during a run: what could not be saved stays and goes in
+/// with the next save. Logs one line the first time, and one when it worked again.
+#[derive(Default)]
+pub struct BusyNote {
+    waiting: bool,
+}
+
+impl BusyNote {
+    /// Look at a save's result: true when it should count as an error (not a busy database).
+    pub fn check(&mut self, what: &str, r: &Result<()>) -> bool {
+        match r {
+            Ok(()) => {
+                if std::mem::take(&mut self.waiting) {
+                    println!("{what}: saved; nothing was lost");
+                }
+                false
+            }
+            Err(e) if is_busy(e) => {
+                if !self.waiting {
+                    println!("{what}: the database is busy (a guide is being saved); kept, saved with the next ones");
+                }
+                self.waiting = true;
+                false
+            }
+            Err(_) => true,
+        }
+    }
+}
+
 pub fn open(data_dir: &Path) -> Result<Connection> {
     std::fs::create_dir_all(data_dir).with_context(|| format!("creating {}", data_dir.display()))?;
     let path = data_dir.join(DB_FILE);
@@ -310,7 +379,8 @@ fn prepare(conn: &Connection) -> Result<()> {
     // Builds of large guides write their programmes in one go: wait for them.
     conn.busy_timeout(Duration::from_secs(60))?;
     let _mode: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
-    conn.execute_batch("PRAGMA synchronous=NORMAL;")?;
+    // After a checkpoint the WAL file is cut back to this size, so a big guide's writes do not keep the disk.
+    conn.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit=67108864;")?;
     migrate(conn)
 }
 
@@ -456,6 +526,7 @@ pub fn set_tv_logo_list(conn: &Connection, paths: &[String], fetched_at: i64, pa
 
 // ---------------------------------------------------------------- guide
 
+#[derive(Clone)]
 pub struct GuideChannel<'a> {
     pub id: &'a str,
     pub name: &'a str,
@@ -463,6 +534,7 @@ pub struct GuideChannel<'a> {
     pub group: Option<String>,
 }
 
+#[derive(Default)]
 pub struct GuideProgramme<'a> {
     /// Index into the channel list.
     pub channel: usize,
@@ -622,33 +694,60 @@ fn genre_list(count: HashMap<String, i64>) -> String {
     serde_json::to_string(&v).unwrap_or_else(|_| "[]".into())
 }
 
-/// Replace the guide tables in one transaction. Readers keep seeing the
-/// previous guide until the commit; on any error nothing changes.
-/// Returns how many programmes there are.
+/// Programmes written per transaction when a guide is saved: other writers (the background
+/// lookups, another guide) get the database in between.
+pub const GUIDE_BATCH: i64 = 20_000;
+
+/// Replace a guide's tables with what is in the spool. Returns how many programmes there are.
+///
+/// When the guide has the same channels as before (the usual case), it is written in short
+/// transactions of about GUIDE_BATCH programmes, a few channels at a time: each channel shows
+/// either its old or its new programmes, never none, and other writers wait seconds, not minutes.
+/// When the channels changed, everything goes in one transaction, so no channel shows another's
+/// programmes. On an error part way, the channels done so far are new and the rest old; the
+/// next build puts it right.
 pub fn replace_guide(conn: &Connection, guide_id: i64, channels: &[GuideChannel], spool: &Spool) -> Result<usize> {
     conn.execute("ATTACH DATABASE ?1 AS spool", [spool.path.to_string_lossy()])?;
     let r = (|| -> Result<usize> {
-        let tx = write_tx(conn)?;
-        tx.execute("DELETE FROM guide_programmes WHERE guide_id = ?1", params![guide_id])?;
-        tx.execute("DELETE FROM guide_channels WHERE guide_id = ?1", params![guide_id])?;
-        {
-            let mut st = tx.prepare(
-                "INSERT INTO guide_channels (guide_id, pos, channel_id, name, logo, group_name) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?;
-            for (i, c) in channels.iter().enumerate() {
-                st.execute(params![guide_id, i as i64, c.id, c.name, c.logo, c.group])?;
+        let old: Vec<String> = conn
+            .prepare("SELECT channel_id FROM guide_channels WHERE guide_id = ?1 ORDER BY pos")?
+            .query_map(params![guide_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        // A new guide has nothing to show yet, so it can be written in parts too.
+        let same = old.is_empty() || (old.len() == channels.len() && old.iter().zip(channels).all(|(o, c)| o == c.id));
+        let per_channel: HashMap<i64, i64> = conn
+            .prepare("SELECT channel, COUNT(*) FROM spool.p GROUP BY channel")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        // One range when the channels changed.
+        let ranges = if same { batch_ranges(&per_channel, channels.len(), GUIDE_BATCH) } else { vec![(0, i64::MAX)] };
+        let mut total = 0usize;
+        for (i, (from, to)) in ranges.iter().enumerate() {
+            let tx = write_tx(conn)?;
+            if i == 0 {
+                write_channels(&tx, guide_id, channels)?;
+                if !same {
+                    tx.execute("DELETE FROM guide_programmes WHERE guide_id = ?1", params![guide_id])?;
+                }
             }
+            if same {
+                tx.execute(
+                    "DELETE FROM guide_programmes WHERE guide_id = ?1 AND channel_pos BETWEEN ?2 AND ?3",
+                    params![guide_id, from, to],
+                )?;
+            }
+            total += tx.execute(
+                "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres, more)
+                 SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres, more
+                 FROM spool.p WHERE channel BETWEEN ?2 AND ?3 ORDER BY channel, start, id",
+                params![guide_id, from, to],
+            )?;
+            tx.commit()?;
         }
-        let n = tx.execute(
-            "INSERT INTO guide_programmes (guide_id, channel_pos, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres, more)
-             SELECT ?1, channel, start, stop, title, sub_title, episode, descr, icon, rating, categories, group_name, star, tags, aired, credits, genres, more
-             FROM spool.p ORDER BY channel, start, id",
-            params![guide_id],
-        )?;
-        // The genres for the TV Guide's chips: the most common first.
+        // The genres for the TV Guide's drop-down: the most common first.
         let mut count: HashMap<String, i64> = HashMap::new();
         {
-            let mut st = tx.prepare("SELECT genres FROM spool.p WHERE genres IS NOT NULL")?;
+            let mut st = conn.prepare("SELECT genres FROM spool.p WHERE genres IS NOT NULL")?;
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {
                 let g: String = r.get(0)?;
@@ -657,15 +756,44 @@ pub fn replace_guide(conn: &Connection, guide_id: i64, channels: &[GuideChannel]
                 }
             }
         }
-        tx.execute("UPDATE guides SET genres = ?1 WHERE id = ?2", params![genre_list(count), guide_id])?;
-        tx.commit()?;
-        Ok(n)
+        conn.execute("UPDATE guides SET genres = ?1 WHERE id = ?2", params![genre_list(count), guide_id])?;
+        Ok(total)
     })();
     let _ = conn.execute_batch("DETACH DATABASE spool;");
     let n = r?;
-    // The delete + insert grows the WAL a lot; give the space back.
-    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    // Give the space the writes took in the WAL back, without waiting on anyone: a TRUNCATE
+    // checkpoint would hold off every writer until all readers were done.
+    let _ = conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
     Ok(n)
+}
+
+/// Channel ranges [from, to], every channel in one, of about `batch` programmes each.
+fn batch_ranges(per_channel: &HashMap<i64, i64>, channels: usize, batch: i64) -> Vec<(i64, i64)> {
+    let mut ranges = Vec::new();
+    let (mut from, mut n) = (0i64, 0i64);
+    for pos in 0..channels as i64 {
+        n += per_channel.get(&pos).copied().unwrap_or(0);
+        if n >= batch || pos == channels as i64 - 1 {
+            ranges.push((from, pos));
+            from = pos + 1;
+            n = 0;
+        }
+    }
+    if ranges.is_empty() {
+        ranges.push((0, i64::MAX));
+    }
+    ranges
+}
+
+fn write_channels(tx: &rusqlite::Transaction<'_>, guide_id: i64, channels: &[GuideChannel]) -> Result<()> {
+    tx.execute("DELETE FROM guide_channels WHERE guide_id = ?1", params![guide_id])?;
+    let mut st = tx.prepare(
+        "INSERT INTO guide_channels (guide_id, pos, channel_id, name, logo, group_name) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for (i, c) in channels.iter().enumerate() {
+        st.execute(params![guide_id, i as i64, c.id, c.name, c.logo, c.group])?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- guides
@@ -1228,5 +1356,88 @@ mod tests {
         assert!(meta_get(&b, "y").unwrap().is_some());
         drop((a, b));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_guide_is_written_a_few_channels_at_a_time() {
+        let counts = HashMap::from([(0, 12_000), (1, 9_000), (2, 30_000), (4, 5)]);
+        assert_eq!(batch_ranges(&counts, 5, 20_000), vec![(0, 1), (2, 2), (3, 4)], "every channel, in order, none left out");
+        assert_eq!(batch_ranges(&HashMap::new(), 0, 20_000), vec![(0, i64::MAX)]);
+        assert_eq!(batch_ranges(&HashMap::new(), 3, 20_000), vec![(0, 2)], "channels with nothing new are cleared too");
+    }
+
+    #[test]
+    fn saving_a_guide_in_parts_gives_the_same_result() {
+        let conn = open_memory();
+        conn.execute("INSERT INTO guides (id, name, slug, source_url) VALUES (1, 'G', 'g', 'x')", []).unwrap();
+        let dir = std::env::temp_dir().join(format!("epgarr-spool3-{}", std::process::id()));
+        let fill = |list: &[(usize, &'static str)]| {
+            let mut sp = Spool::create(&dir).unwrap();
+            for (ch, t) in list {
+                sp.add(&GuideProgramme { channel: *ch, start: 100, stop: 200, title: t, ..GuideProgramme::default() }).unwrap();
+            }
+            sp.finish(1800, 0).unwrap();
+            sp
+        };
+        let ab = [GuideChannel { id: "A", name: "A", logo: None, group: None }, GuideChannel { id: "B", name: "B", logo: None, group: None }];
+        let titles = |conn: &Connection| -> Vec<(i64, String)> {
+            conn.prepare("SELECT channel_pos, title FROM guide_programmes WHERE guide_id = 1 ORDER BY channel_pos, title")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        assert_eq!(replace_guide(&conn, 1, &ab, &fill(&[(0, "One"), (1, "Two")])).unwrap(), 2);
+        // Same channels: in parts; B has nothing new, so its old programmes go.
+        assert_eq!(replace_guide(&conn, 1, &ab, &fill(&[(0, "Three")])).unwrap(), 1);
+        assert_eq!(titles(&conn), vec![(0, "Three".to_string())]);
+        // Other channels: in one go, the old ones all gone.
+        let ba = [ab[1].clone(), ab[0].clone()];
+        replace_guide(&conn, 1, &ba, &fill(&[(1, "Four")])).unwrap();
+        assert_eq!(titles(&conn), vec![(1, "Four".to_string())]);
+        let ids: String = conn.query_row("SELECT group_concat(channel_id, '') FROM (SELECT channel_id FROM guide_channels WHERE guide_id = 1 ORDER BY pos)", [], |r| r.get(0)).unwrap();
+        assert_eq!(ids, "BA");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_busy_database_is_waited_for_not_an_error() {
+        let busy = || -> Result<()> {
+            Err(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None).into())
+        };
+        let mut tries = 0;
+        let waits = [Duration::from_millis(1); 3];
+        let r = retry_busy_with("test", &waits, &mut || {
+            tries += 1;
+            if tries < 3 { busy() } else { Ok(()) }
+        })
+        .await;
+        assert!(r.is_ok());
+        assert_eq!(tries, 3);
+        // Other errors at once.
+        let mut tries = 0;
+        let r = retry_busy_with("test", &waits, &mut || -> Result<()> {
+            tries += 1;
+            anyhow::bail!("disk full")
+        })
+        .await;
+        assert!(r.is_err());
+        assert_eq!(tries, 1);
+        // Busy every time: gives up after the waits, with the error.
+        let mut tries = 0;
+        let r = retry_busy_with("test", &waits, &mut || {
+            tries += 1;
+            busy()
+        })
+        .await;
+        assert!(r.as_ref().is_err_and(is_busy));
+        assert_eq!(tries, 4);
+        // Saves during a run: busy is not an error; the next one that works says so.
+        let mut note = BusyNote::default();
+        assert!(!note.check("x", &busy()));
+        assert!(!note.check("x", &busy()));
+        assert!(!note.check("x", &Ok(())));
+        assert!(note.check("x", &Err(anyhow::anyhow!("disk full"))));
     }
 }

@@ -244,6 +244,7 @@ pub async fn lookup_all(
     let (mut done, mut found, mut errors) = (0usize, 0usize, 0usize);
     let total = titles.len();
     let mut last_log = Instant::now();
+    let mut busy = crate::db::BusyNote::default();
     for k in titles {
         if cancel.load(Ordering::Relaxed) || deadline.is_some_and(|d| Instant::now() >= d) {
             break;
@@ -271,8 +272,12 @@ pub async fn lookup_all(
             }
         }
         if cache.pending.len() >= SAVE_BATCH {
-            if let Err(e) = cache.save(conn) {
-                eprintln!("warning: saving the TVmaze cache: {e:#}");
+            // A busy database: what was found stays and is saved with the next ones.
+            let r = cache.save(conn);
+            if busy.check("TVmaze cache", &r) {
+                if let Err(e) = r {
+                    eprintln!("warning: saving the TVmaze cache: {e:#}");
+                }
             }
         }
         if last_log.elapsed() >= Duration::from_secs(10) {
@@ -280,7 +285,7 @@ pub async fn lookup_all(
             println!("TVmaze: {done}/{total} titles, {found} found");
         }
     }
-    if let Err(e) = cache.save(conn) {
+    if let Err(e) = crate::db::retry_busy("TVmaze cache", || cache.save(conn)).await {
         eprintln!("warning: saving the TVmaze cache: {e:#}");
     }
     (done, found)

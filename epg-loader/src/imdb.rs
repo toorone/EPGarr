@@ -43,7 +43,7 @@ pub async fn refresh(conn: &Connection, client: &reqwest::Client, url: &str) -> 
             return Err(e);
         }
     };
-    let n = store(conn, &bytes)?;
+    let n = db::retry_busy("IMDb ratings", || store(conn, &bytes)).await?;
     db::meta_set(conn, "imdb_checked_at", &now.to_string())?;
     if let Some(lm) = last_modified {
         db::meta_set(conn, "imdb_last_modified", &lm)?;
@@ -74,27 +74,54 @@ async fn download(client: &reqwest::Client, url: &str, since: Option<&str>) -> R
     Ok(Some((b.to_vec(), lm)))
 }
 
-/// Parse "tconst<TAB>averageRating<TAB>numVotes" lines (gzipped) into the table, in one transaction.
+/// Ratings written per transaction: the file has over a million, and other writers (a guide
+/// being saved) get the database in between.
+const STORE_BATCH: usize = 50_000;
+
+/// Parse "tconst<TAB>averageRating<TAB>numVotes" lines (gzipped) into a new table, a batch per
+/// transaction, then swap it in at once. Until the swap the old ratings stay in use; on an error
+/// they stay.
 fn store(conn: &Connection, gz: &[u8]) -> Result<usize> {
-    let reader = BufReader::new(MultiGzDecoder::new(gz));
-    let tx = crate::db::write_tx(conn)?;
-    tx.execute("DELETE FROM imdb_ratings", [])?;
-    let mut n = 0usize;
-    {
-        let mut st = tx.prepare("INSERT OR REPLACE INTO imdb_ratings (tconst, rating, votes) VALUES (?1, ?2, ?3)")?;
-        for line in reader.lines() {
-            let line = line.context("reading the IMDb ratings file")?;
-            if let Some((id, rating, votes)) = parse_line(&line) {
-                st.execute(params![id, rating, votes])?;
-                n += 1;
+    conn.execute_batch(
+        "DROP TABLE IF EXISTS imdb_ratings_new;
+         CREATE TABLE imdb_ratings_new (tconst TEXT PRIMARY KEY, rating REAL NOT NULL, votes INTEGER NOT NULL) WITHOUT ROWID;",
+    )?;
+    let r = (|| -> Result<usize> {
+        let mut lines = BufReader::new(MultiGzDecoder::new(gz)).lines();
+        let mut n = 0usize;
+        let mut more = true;
+        while more {
+            let tx = crate::db::write_tx(conn)?;
+            {
+                let mut st = tx.prepare("INSERT OR REPLACE INTO imdb_ratings_new (tconst, rating, votes) VALUES (?1, ?2, ?3)")?;
+                let mut k = 0usize;
+                while k < STORE_BATCH {
+                    let Some(line) = lines.next() else {
+                        more = false;
+                        break;
+                    };
+                    let line = line.context("reading the IMDb ratings file")?;
+                    if let Some((id, rating, votes)) = parse_line(&line) {
+                        st.execute(params![id, rating, votes])?;
+                        k += 1;
+                    }
+                }
+                n += k;
             }
+            tx.commit()?;
         }
+        if n == 0 {
+            bail!("the IMDb ratings file had no ratings in it");
+        }
+        let tx = crate::db::write_tx(conn)?;
+        tx.execute_batch("DROP TABLE imdb_ratings; ALTER TABLE imdb_ratings_new RENAME TO imdb_ratings;")?;
+        tx.commit()?;
+        Ok(n)
+    })();
+    if r.is_err() {
+        let _ = conn.execute_batch("DROP TABLE IF EXISTS imdb_ratings_new;");
     }
-    if n == 0 {
-        bail!("the IMDb ratings file had no ratings in it");
-    }
-    tx.commit()?;
-    Ok(n)
+    r
 }
 
 /// "tt0000001\t5.7\t2103" -> ("tt0000001", 5.7, 2103). The header line and bad lines give None.
@@ -156,5 +183,17 @@ mod tests {
         let r = ratings_for(&conn, ["tt0000001", "tt0000002", "tt9"]).unwrap();
         assert_eq!(r.len(), 2);
         assert_eq!(r["tt0000001"], (5.7, 2103));
+        // A new file replaces the old ratings whole; a bad one leaves them as they were.
+        let gz = |s: &[u8]| {
+            let mut e = GzEncoder::new(Vec::new(), Compression::fast());
+            e.write_all(s).unwrap();
+            e.finish().unwrap()
+        };
+        assert_eq!(store(&conn, &gz(b"tconst\taverageRating\tnumVotes\ntt0000003\t6.0\t9\n")).unwrap(), 1);
+        assert_eq!(ratings_for(&conn, ["tt0000001", "tt0000003"]).unwrap().len(), 1);
+        assert!(store(&conn, &gz(b"tconst\taverageRating\tnumVotes\n")).is_err());
+        assert_eq!(ratings_for(&conn, ["tt0000003"]).unwrap().len(), 1);
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'imdb_ratings_new'", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
     }
 }

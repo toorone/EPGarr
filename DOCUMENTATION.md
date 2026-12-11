@@ -453,7 +453,7 @@ For each guide:
 3. **Channel logos**.
 4. **Lookups**: what is already known is used at once. New titles are looked up for at most 2 minutes on TMDB and 1 minute on TVmaze, soonest on air first; the rest is left to the background lookups.
 5. **Write** the new `.xml` and `.xml.gz` next to the old ones, which they replace only when complete.
-6. **Store** the guide for the TV Guide page.
+6. **Store** the guide for the TV Guide page, about 20,000 programmes at a time, a few channels each, so the background lookups and other guides can save in between. A channel shows either its old or its new programmes while this runs, never none. When the guide's channel list changed, it is stored in one go instead.
 
 If any step fails, or you cancel, the previous files stay. If you change a logo or a match while a build runs, the TV Guide keeps it and the next build puts it in the files.
 
@@ -562,6 +562,7 @@ They look up everything the builds left, without a time limit, and save as they 
 - If the site cannot be reached or keeps refusing, it is left alone for half an hour.
 - Without a TMDB key only TheSportsDB and the episode dates are looked up in the background; TVmaze shows are then only looked up during builds.
 - With **Keep looking up …** off in Settings, they run only when you press Start.
+- While guides are being stored the database can be busy. The lookups then wait and try again (after 5, 15, 30 and 60 seconds), keep what they find meanwhile and save it with the next ones; the log says so once, it is not an error. The IMDb ratings file is loaded the same way, in parts, and swapped in when complete.
 
 **Cache cleanup.** Once a day, after a run of the background lookups, EPGarr removes what no guide has wanted for **30 days**:
 
@@ -713,6 +714,7 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 | Logo lists | tv-logos 7 days, iptv-org 1 day |
 | IMDb ratings file | 1 day |
 | Cache cleanup | once a day; removes what no guide wanted for 30 days |
+| Busy database | a save waits up to 1 minute, then the lookups try again after 5, 15, 30 and 60 seconds; guides are stored 20,000 programmes at a time |
 | Public guide lists | 12 hours |
 | Channel logo | 2 MB, 32 to 4096 pixels, stored at up to 512 |
 | Daily backups | 5 (1 to 30), others 30 |
@@ -734,7 +736,8 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 | A wrong poster or a missing one | TV Guide › the programme › **Identify**. |
 | A wrong logo | TV Guide › click the channel's logo. |
 | TheSportsDB is slow or says "request limit reached" | Normal with the free key; it goes on by itself. |
-| "database is locked" in the log | Another part of EPGarr was writing to `epg.db` for over a minute (a very large guide being saved). Nothing is lost: what could not be saved is saved with the next results. If it keeps coming, check that only one EPGarr uses the data folder. |
+| "the database is busy (a guide is being saved)" in the log | Normal while large guides are saved: the background lookups wait and try again (after 5, 15, 30 and 60 seconds) and keep what they found meanwhile. Nothing is lost. |
+| "database is locked" as an error | The database stayed busy for several minutes. If it keeps coming, check that only one EPGarr uses the data folder, and that the data folder is on a local disk (not a network share). |
 | The media server shows old data | It refreshes on its own schedule; refresh its guide there. After renaming a guide, change the address. |
 | Addresses show the wrong name or `http` | The proxy does not pass `Host` and `X-Forwarded-Proto`. |
 | Live is orange | No WebSocket through the proxy; see [Behind a reverse proxy](#18-behind-a-reverse-proxy). |

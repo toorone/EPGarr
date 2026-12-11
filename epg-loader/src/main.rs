@@ -1710,14 +1710,17 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
             ));
             let mut failed = 0usize;
             let mut save_errors = 0usize;
+            let mut busy = db::BusyNote::default();
             let outcome = Arc::clone(&api)
                 .lookup_stream(to_fetch, deadline, &CANCEL, |k, r| match r {
                     Ok(info) => {
                         cache.insert(k, info);
                         if cache.pending_len() >= TMDB_SAVE_BATCH {
-                            if let Err(e) = cache.save(conn) {
+                            // A busy database: the results stay and are saved with the next ones.
+                            let r = cache.save(conn);
+                            if busy.check("TMDB cache", &r) {
                                 save_errors += 1;
-                                if save_errors == 1 {
+                                if let (1, Err(e)) = (save_errors, r) {
                                     errors.push(format!("saving the TMDB cache: {e:#}"));
                                 }
                             }
@@ -1736,7 +1739,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
             }
             tmdb_requests = api.request_count();
             tmdb_deferred = outcome.deferred;
-            if let Err(e) = cache.save(conn) {
+            if let Err(e) = db::retry_busy("TMDB cache", || cache.save(conn)).await {
                 errors.push(format!("saving the TMDB cache: {e:#}"));
             }
             println!(
@@ -1767,7 +1770,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
             let api = Tmdb::new(client.clone(), &cfg.tmdb_api_key, &cfg.language, &cfg.rating_country, 1);
             match api.genre_names().await {
                 Ok(list) if !list.is_empty() => {
-                    if let Err(e) = genres::save(conn, &cfg.language, &list) {
+                    if let Err(e) = db::retry_busy("Genre names", || genres::save(conn, &cfg.language, &list)).await {
                         warnings.push(format!("saving the genre names: {e:#}"));
                     }
                     names = genres::Names::load(conn, &cfg.language)?;

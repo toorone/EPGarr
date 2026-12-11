@@ -584,6 +584,7 @@ pub async fn run(conn: &Connection, dir: &Path, url: &str, cancel: &AtomicBool) 
         .build()?;
     let (mut done, mut found, mut fails) = (0usize, 0usize, 0usize);
     let mut batch: Vec<(String, Dates)> = Vec::new();
+    let mut busy = crate::db::BusyNote::default();
     let total = todo.len();
     let mut last_log = std::time::Instant::now();
     for (norm, query) in todo {
@@ -615,15 +616,20 @@ pub async fn run(conn: &Connection, dir: &Path, url: &str, cancel: &AtomicBool) 
             }
         }
         if batch.len() >= SAVE_BATCH {
-            save(conn, &batch)?;
-            batch.clear();
+            // A busy database: the batch stays and is saved with the next ones.
+            let r = save(conn, &batch);
+            if busy.check("Episode dates", &r) {
+                r?;
+            } else if r.is_ok() {
+                batch.clear();
+            }
         }
         if last_log.elapsed() >= Duration::from_secs(10) {
             last_log = std::time::Instant::now();
             println!("Episode dates: {done}/{total} series, {found} found");
         }
     }
-    save(conn, &batch)?;
+    crate::db::retry_busy("Episode dates", || save(conn, &batch)).await?;
     println!("Episode dates: {done} series looked up, {found} found");
     Ok(found)
 }

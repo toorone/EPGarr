@@ -308,7 +308,7 @@ pub async fn run(conn: &Connection, cfg: &Config, opts: Opts) -> Result<Outcome>
 
     // Cache cleanup, once a day: what no guide has wanted for 30 days.
     if !opts.dry_run {
-        match crate::cleanup::run_if_due(conn, dir, cfg.imdb_ratings) {
+        match crate::db::retry_busy("Cache cleanup", || crate::cleanup::run_if_due(conn, dir, cfg.imdb_ratings)).await {
             Ok(Some(r)) => {
                 for line in r.log_lines() {
                     println!("{line}");
@@ -417,6 +417,7 @@ async fn lookup_all(conn: &Connection, cfg: &Config, opts: Opts, st: &mut Enrich
     let started = Instant::now();
     let mut requests_before = 0usize;
     let mut save_error: Option<String> = None;
+    let mut busy = crate::db::BusyNote::default();
     let mut round = 0u32;
     loop {
         round += 1;
@@ -452,17 +453,13 @@ async fn lookup_all(conn: &Connection, cfg: &Config, opts: Opts, st: &mut Enrich
                         st.recent.truncate(RECENT_MAX);
                         cache.insert(k, info);
                         if cache.pending_len() >= TMDB_SAVE_BATCH {
-                            // On failure the results stay and are saved with the next batch.
-                            match cache.save(conn) {
-                                Err(e) if save_error.is_none() => {
-                                    eprintln!("warning: saving the TMDB cache (kept, tried again with the next ones): {e:#}");
+                            // A busy database: the results stay and are saved with the next batch.
+                            let r = cache.save(conn);
+                            if busy.check("TMDB cache", &r) && save_error.is_none() {
+                                if let Err(e) = r {
+                                    eprintln!("error: saving the TMDB cache: {e:#}");
                                     save_error = Some(format!("{e:#}"));
                                 }
-                                Ok(()) if save_error.is_some() => {
-                                    println!("TMDB cache: saved now, nothing was lost");
-                                    save_error = None;
-                                }
-                                _ => {}
                             }
                         }
                     }
@@ -484,20 +481,13 @@ async fn lookup_all(conn: &Connection, cfg: &Config, opts: Opts, st: &mut Enrich
             .await;
         st.requests = requests_before + api.request_count();
         requests_before = st.requests;
-        // The last ones: a few tries, a busy database (a large guide being written) frees up.
-        let mut tries = 0;
-        while let Err(e) = cache.save(conn) {
-            tries += 1;
-            if tries >= 3 {
+        // The last ones: a busy database (a large guide being written) frees up, so wait and try again.
+        match crate::db::retry_busy("TMDB cache", || cache.save(conn)).await {
+            Ok(()) => save_error = None,
+            Err(e) => {
                 eprintln!("error: saving the TMDB cache: {e:#}");
                 save_error.get_or_insert(format!("{e:#}"));
-                break;
             }
-            tokio::time::sleep(Duration::from_secs(10)).await;
-        }
-        if tries > 0 && tries < 3 {
-            println!("TMDB cache: saved now, nothing was lost");
-            save_error = None;
         }
         st.progress(started);
         write_status(dir, st);

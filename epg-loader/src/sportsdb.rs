@@ -324,6 +324,7 @@ pub async fn run(conn: &Connection, dir: &Path, url: &str, p: &Pace) -> Result<u
 
 async fn work(conn: &Connection, dir: &Path, url: &str, p: &Pace, st: &mut Status) -> Result<usize> {
     let mut cache = Cache::load(conn)?;
+    let mut busy = crate::db::BusyNote::default();
     let now = timeutil::now_unix();
     let mut todo: VecDeque<String> = crate::db::sports_wanted(conn)?.into_iter().filter(|q| !cache.is_fresh(q, now)).collect();
     st.total = todo.len();
@@ -375,7 +376,11 @@ async fn work(conn: &Connection, dir: &Path, url: &str, p: &Pace, st: &mut Statu
                     new += 1;
                 }
                 cache.insert(q, e);
-                cache.save(conn)?;
+                // A busy database: the match stays and is saved with the next one.
+                let r = cache.save(conn);
+                if busy.check("TheSportsDB cache", &r) {
+                    r?;
+                }
                 st.message = format!("Looked up {} of {} matches, {} found", st.done, st.total, st.found);
                 if st.done % 100 == 0 {
                     println!("TheSportsDB: {} of {} looked up, {} found", st.done, st.total, st.found);
