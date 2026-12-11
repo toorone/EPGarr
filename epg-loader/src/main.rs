@@ -1342,7 +1342,7 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
             continue;
         }
         let at = n.start.unwrap_or(i64::MAX);
-        if let Some((norm, title, _, _)) = episodes::wants(&p) {
+        if let Some((norm, title, _)) = episodes::wants(&p) {
             eps_wanted.entry(norm).and_modify(|e| e.1 = e.1.min(at)).or_insert((title, at));
         }
         if let Some(q) = n.sports {

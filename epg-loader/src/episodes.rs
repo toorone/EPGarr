@@ -3,7 +3,9 @@
 //! episode of a series with the time it first aired; a programme with a season
 //! and episode number is NEW when it airs at that time (give or take a few
 //! hours, for the time zones), a REPEAT when it airs later, and S01E01 airing
-//! new is a PREMIERE as well.
+//! new is a PREMIERE as well. A programme without a season and episode number
+//! but with an episode title (<sub-title>) is matched to the episode of that
+//! name, when exactly one episode of the series has it.
 //!
 //! The builds note the series they want dates for (episodes_wanted); the
 //! background lookups fetch them (one request per series, kept in
@@ -44,15 +46,39 @@ pub const STATUS_FILE: &str = "episodes_status.json";
 /// The tags a programme can get here; one that has any of them is left alone.
 const AIRING_TAGS: u8 = TAG_LIVE | TAG_NEW | TAG_REPEAT | TAG_PREMIERE;
 
-/// What a programme wants dates for: (normalised title, title as written, season, episode).
-pub fn wants(p: &ProgInfo) -> Option<(String, String, u32, u32)> {
-    if !p.is_tv || p.tags & AIRING_TAGS != 0 {
+/// Which episode a programme is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Which {
+    /// Season and episode number.
+    Number(u32, u32),
+    /// The episode title (normalised), when there is no number.
+    Name(String),
+}
+
+/// What a programme wants dates for: (normalised series title, title as written, which episode).
+/// It needs a season and episode number, or else an episode title.
+pub fn wants(p: &ProgInfo) -> Option<(String, String, Which)> {
+    if p.tags & AIRING_TAGS != 0 {
         return None;
     }
-    let (s, e) = season_episode(p.episode.as_deref()?)?;
     let title = p.title.as_deref()?.trim();
     let norm = normalize_words(title);
-    (norm.chars().count() >= 2).then(|| (norm, title.to_string(), s, e))
+    if norm.chars().count() < 2 {
+        return None;
+    }
+    let number = p.episode.as_deref().filter(|_| p.is_tv).and_then(season_episode);
+    let which = match number {
+        Some((s, e)) => Which::Number(s, e),
+        None => {
+            let name = normalize_words(p.sub_title.as_deref()?);
+            // An episode title that only repeats the series title says nothing.
+            if name.chars().count() < 2 || name == norm {
+                return None;
+            }
+            Which::Name(name)
+        }
+    };
+    Some((norm, title.to_string(), which))
 }
 
 /// "S01E05", "S1 E5" or "s01e05" (as sources write them on screen) -> (1, 5).
@@ -96,30 +122,45 @@ pub struct Dates {
     pub found: bool,
     /// (season, episode) -> (unix time, only the day was known)
     pub episodes: HashMap<(u32, u32), (i64, bool)>,
+    /// Normalised episode title -> (season, episode), for titles only one episode has.
+    pub names: HashMap<String, (u32, u32)>,
     pub fetched_at: i64,
 }
 
 impl Dates {
+    /// One line per episode: "2.5=1700000000<TAB>episode title" ("~" before the time when only the day is known).
     fn encode(&self) -> String {
+        let by_ep: HashMap<(u32, u32), &str> = self.names.iter().map(|(n, k)| (*k, n.as_str())).collect();
         let mut v: Vec<_> = self.episodes.iter().collect();
         v.sort_by_key(|(k, _)| **k);
-        v.iter().map(|((s, e), (t, approx))| format!("{s}.{e}={}{t}", if *approx { "~" } else { "" })).collect::<Vec<_>>().join(" ")
+        v.iter()
+            .map(|((s, e), (t, approx))| {
+                let name = by_ep.get(&(*s, *e)).copied().unwrap_or("");
+                format!("{s}.{e}={}{t}\t{name}", if *approx { "~" } else { "" })
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn decode(found: bool, text: &str, fetched_at: i64) -> Dates {
-        let episodes = text
-            .split_whitespace()
-            .filter_map(|x| {
-                let (se, t) = x.split_once('=')?;
-                let (s, e) = se.split_once('.')?;
-                let (approx, t) = match t.strip_prefix('~') {
-                    Some(t) => (true, t),
-                    None => (false, t),
-                };
-                Some(((s.parse().ok()?, e.parse().ok()?), (t.parse().ok()?, approx)))
-            })
-            .collect();
-        Dates { found, episodes, fetched_at }
+        let mut d = Dates { found, fetched_at, ..Default::default() };
+        // Lines with names; the first version kept only "2.5=1700000000" separated by spaces.
+        let items: Vec<&str> = if text.contains('\t') || text.contains('\n') { text.lines().collect() } else { text.split_whitespace().collect() };
+        for x in items {
+            let (head, name) = x.split_once('\t').unwrap_or((x, ""));
+            let Some((se, t)) = head.split_once('=') else { continue };
+            let Some((s, e)) = se.split_once('.') else { continue };
+            let (approx, t) = match t.strip_prefix('~') {
+                Some(t) => (true, t),
+                None => (false, t),
+            };
+            let (Ok(s), Ok(e), Ok(t)) = (s.parse::<u32>(), e.parse::<u32>(), t.parse::<i64>()) else { continue };
+            d.episodes.insert((s, e), (t, approx));
+            if !name.is_empty() {
+                d.names.insert(name.to_string(), (s, e));
+            }
+        }
+        d
     }
 }
 
@@ -144,8 +185,16 @@ impl Cache {
 
     /// The tags to add to this programme, from the dates (0 when there is nothing to say).
     pub fn tags(&self, p: &ProgInfo, start: Option<i64>) -> u8 {
-        let (Some((norm, _, s, e)), Some(start)) = (wants(p), start) else { return 0 };
-        match self.entries.get(&norm).filter(|d| d.found).and_then(|d| d.episodes.get(&(s, e))) {
+        let (Some((norm, _, which)), Some(start)) = (wants(p), start) else { return 0 };
+        let Some(d) = self.entries.get(&norm).filter(|d| d.found) else { return 0 };
+        let (s, e) = match which {
+            Which::Number(s, e) => (s, e),
+            Which::Name(n) => match d.names.get(&n) {
+                Some(&k) => k,
+                None => return 0,
+            },
+        };
+        match d.episodes.get(&(s, e)) {
             Some(&(aired, approx)) => tags_for(start, aired, approx, s, e),
             None => 0,
         }
@@ -184,14 +233,22 @@ fn parse_day(s: &str) -> Option<i64> {
 /// A TVmaze show with its embedded episodes.
 pub fn dates_from(v: &Value, now: i64) -> Dates {
     let mut episodes = HashMap::new();
+    // Episode titles, and how many episodes have each (only unique ones are kept).
+    let mut names: HashMap<String, ((u32, u32), usize)> = HashMap::new();
     for ep in v.pointer("/_embedded/episodes").and_then(Value::as_array).into_iter().flatten() {
         let (Some(s), Some(e)) = (ep["season"].as_u64(), ep["number"].as_u64()) else { continue };
         let at = ep["airstamp"].as_str().and_then(parse_stamp).map(|t| (t, false)).or_else(|| ep["airdate"].as_str().and_then(parse_day).map(|t| (t, true)));
-        if let Some(at) = at {
-            episodes.entry((s as u32, e as u32)).or_insert(at);
+        let Some(at) = at else { continue };
+        let key = (s as u32, e as u32);
+        if episodes.insert(key, at).is_none() {
+            let n = normalize_words(ep["name"].as_str().unwrap_or(""));
+            if n.chars().count() >= 2 {
+                names.entry(n).and_modify(|x| x.1 += 1).or_insert((key, 1));
+            }
         }
     }
-    Dates { found: !episodes.is_empty(), episodes, fetched_at: now }
+    let names = names.into_iter().filter(|(_, (_, count))| *count == 1).map(|(n, (k, _))| (n, k)).collect();
+    Dates { found: !episodes.is_empty(), episodes, names, fetched_at: now }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -350,6 +407,10 @@ mod tests {
         ProgInfo { title: Some("The Show".into()), episode: Some(ep.into()), is_tv: true, tags, ..Default::default() }
     }
 
+    fn named(sub: &str) -> ProgInfo {
+        ProgInfo { title: Some("The Show".into()), sub_title: Some(sub.into()), ..Default::default() }
+    }
+
     #[test]
     fn reads_season_and_episode() {
         assert_eq!(season_episode("S01E05"), Some((1, 5)));
@@ -360,6 +421,19 @@ mod tests {
         assert_eq!(season_episode("s03e07"), Some((3, 7)));
         assert_eq!(season_episode("Season 3"), None);
         assert_eq!(season_episode("S3 E2 P1"), None);
+    }
+
+    #[test]
+    fn programmes_want_dates_for_a_number_or_an_episode_title() {
+        assert_eq!(wants(&prog("S02E05", 0)).map(|w| w.2), Some(Which::Number(2, 5)));
+        assert_eq!(wants(&named("The One Where")).map(|w| (w.0, w.2)), Some(("the show".into(), Which::Name("the one where".into()))));
+        // A number wins over the title; neither, or the series title again: nothing wanted.
+        let both = ProgInfo { sub_title: Some("Pilot".into()), ..prog("S01E01", 0) };
+        assert_eq!(wants(&both).map(|w| w.2), Some(Which::Number(1, 1)));
+        assert_eq!(wants(&ProgInfo { title: Some("The Show".into()), ..Default::default() }), None);
+        assert_eq!(wants(&named("The Show")), None);
+        // Tags from the source win.
+        assert_eq!(wants(&ProgInfo { tags: TAG_NEW, ..named("Pilot") }), None);
     }
 
     #[test]
@@ -379,10 +453,11 @@ mod tests {
     #[test]
     fn reads_tvmaze_episodes_and_keeps_them() {
         let v = json!({ "name": "The Show", "_embedded": { "episodes": [
-            { "season": 1, "number": 1, "airdate": "2008-01-20", "airstamp": "2008-01-21T03:00:00+00:00" },
-            { "season": 1, "number": 2, "airdate": "2008-01-27", "airstamp": "2008-01-27T22:00:00-05:00" },
-            { "season": 2, "number": 1, "airdate": "2009-03-08", "airstamp": null },
-            { "season": 2, "number": 2, "airdate": "", "airstamp": null }
+            { "season": 1, "number": 1, "name": "Pilot", "airdate": "2008-01-20", "airstamp": "2008-01-21T03:00:00+00:00" },
+            { "season": 1, "number": 2, "name": "Cat's in the Bag...", "airdate": "2008-01-27", "airstamp": "2008-01-27T22:00:00-05:00" },
+            { "season": 2, "number": 1, "name": "Part 1", "airdate": "2009-03-08", "airstamp": null },
+            { "season": 2, "number": 2, "name": "Part 1", "airdate": "", "airstamp": null },
+            { "season": 2, "number": 3, "name": "Part 1", "airdate": "2009-03-22", "airstamp": null }
         ] } });
         let d = dates_from(&v, 5);
         assert!(d.found);
@@ -391,7 +466,14 @@ mod tests {
         assert_eq!(d.episodes[&(1, 2)], (day(2008, 1, 28) + 3 * 3600, false));
         assert_eq!(d.episodes[&(2, 1)], (day(2009, 3, 8) + 12 * 3600, true));
         assert!(!d.episodes.contains_key(&(2, 2)));
+        // Titles one episode has are kept; a title two episodes share is not.
+        assert_eq!(d.names.get("pilot"), Some(&(1, 1)));
+        assert_eq!(d.names.get("cat s in the bag"), Some(&(1, 2)), "{:?}", d.names);
+        assert!(!d.names.contains_key("part 1"));
         assert_eq!(Dates::decode(true, &d.encode(), 5), d);
+        // The first version's rows (no titles) still read.
+        let old = Dates::decode(true, "1.1=100 2.1=~200", 5);
+        assert_eq!((old.episodes[&(1, 1)], old.episodes[&(2, 1)], old.names.len()), ((100, false), (200, true), 0));
         assert!(!dates_from(&json!({ "name": "No episodes" }), 5).found);
 
         let conn = crate::db::open_memory();
@@ -405,6 +487,13 @@ mod tests {
         assert_eq!(cache.tags(&prog("S03E01", 0), Some(s11)), 0);
         // HD and CC from the source do not stop it.
         assert_eq!(cache.tags(&prog("S01E01", crate::xmltv::TAG_HD), Some(s11)), TAG_NEW | TAG_PREMIERE);
+        // No number: the episode title finds it.
+        assert_eq!(cache.tags(&named("Pilot"), Some(s11)), TAG_NEW | TAG_PREMIERE);
+        assert_eq!(cache.tags(&named("Cat's in the Bag..."), Some(s11 + 400 * 86_400)), TAG_REPEAT);
+        // A title two episodes share, an unknown one, or the series title again: nothing.
+        assert_eq!(cache.tags(&named("Part 1"), Some(s11)), 0);
+        assert_eq!(cache.tags(&named("Not an episode"), Some(s11)), 0);
+        assert_eq!(cache.tags(&named("The Show"), Some(s11)), 0);
     }
 
     #[test]

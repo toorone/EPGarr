@@ -209,10 +209,10 @@ The details also show **HD** or **4K** (from `<video><quality>`) and **CC** (fro
 
 When the source does not mark a programme, the lookups fill some tags in, and they go into the guide file for your media server as well (`<new/>`, `<previously-shown/>`, `<premiere/>`, `<live/>`):
 
-- **NEW** / **REPEAT** for an episode with a season and episode number (S02E05): TVmaze knows when that episode first aired. Airing at that time (within 4 hours, for other time zones' feeds) is NEW; later is REPEAT. **PREMIERE** is added to a new S01E01. An episode TVmaze has no date for gets nothing.
+- **NEW** / **REPEAT** for an episode with a season and episode number (S02E05), or else an episode title (`<sub-title>`, e.g. "Ozymandias") that exactly one episode of the series has: TVmaze knows when that episode first aired. Airing at that time (within 4 hours, for other time zones' feeds) is NEW; later is REPEAT. **PREMIERE** is added to a new S01E01. An episode TVmaze has no date for gets nothing.
 - **LIVE** for a sports match found on TheSportsDB whose kick-off falls in the programme (up to 2 hours in, for the pre-match show). A replay at another time gets nothing.
 
-A programme that already has LIVE, NEW, REPEAT or PREMIERE from its source keeps exactly those. Films and programmes without episode numbers only get the tags their source gives. Series are matched on TVmaze by title, so a series with the same name as a better-known one can get the other one's dates.
+A programme that already has LIVE, NEW, REPEAT or PREMIERE from its source keeps exactly those. Films, and programmes with neither an episode number nor an episode title, only get the tags their source gives. Series are matched on TVmaze by title, so a series with the same name as a better-known one can get the other one's dates.
 
 ### Programme details
 
@@ -471,7 +471,7 @@ tv-logos is searched in the channel's country (the end of its id, like `BBCOne.u
 
 For programmes with an episode number that TMDB has no match, or no poster, for. Poster (it replaces the source's), and a description if there is none. Kept 30 days (not found: 14). One guide at a time, about two requests a second.
 
-**Episode dates.** For series whose programmes have season and episode numbers but no NEW or REPEAT from the source, the list of episodes with the time each first aired (one request per series), for the tags (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**, next to TMDB; when they are in, the guides are rebuilt at once (without waiting for TMDB). Kept 7 days (series get new episodes; not found: 14). The first time this takes about half a second per series; the Log tab shows the progress ("Episode dates: …"). It needs **Keep looking up … in the background** on.
+**Episode dates.** For series whose programmes have a season and episode number or an episode title, but no NEW or REPEAT from the source, the list of episodes with their titles and the time each first aired (one request per series), for the tags (see [Tags](#tags-live-new-repeat)). Looked up **only in the background**, next to TMDB; when they are in, the guides are rebuilt at once (without waiting for TMDB). Kept 7 days (series get new episodes; not found: 14). The first time this takes about half a second per series; the Log tab shows the progress ("Episode dates: …"). It needs **Keep looking up … in the background** on.
 
 ### TheSportsDB
 

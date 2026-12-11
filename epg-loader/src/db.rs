@@ -236,6 +236,8 @@ const MIGRATIONS: &[&str] = &[
     // 10: matches looked up before 0.15.25 have no kick-off times: look them up again (for LIVE).
     r#"
     UPDATE sportsdb_cache SET fetched_at = 0 WHERE starts = '';
+    -- Episode dates are kept with the episode titles now: fetch them again.
+    UPDATE episode_dates SET fetched_at = 0;
     "#,
 ];
 

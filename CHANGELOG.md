@@ -18,7 +18,17 @@ update.
   results had no kick-off times and were kept for days. They are now looked
   up again once (in the background, at TheSportsDB's slow pace).
 
+### When you update
+- The episode dates are fetched once more, now with the episode titles
+  (in the background, about half a second per series).
+
 ### Added
+- **NEW / REPEAT / PREMIERE by episode title.** A programme without a season
+  and episode number but with an episode title (`<sub-title>`) is matched to
+  the episode of that name in TVmaze's list for the series, then tagged as
+  usual. Only titles exactly one episode of the series has are used (not
+  "Part 1" shared by several). Series are now looked up when their
+  programmes have either an episode number or an episode title.
 - Activity › Builds › a build's details: **Tags added** (NEW, REPEAT,
   PREMIERE, LIVE), next to the posters and ratings.
 
