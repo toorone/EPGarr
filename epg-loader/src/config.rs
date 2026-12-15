@@ -47,6 +47,8 @@ pub struct Config {
     pub imdb_ratings: bool,
     /// Only ratings with at least this many votes are added.
     pub imdb_min_votes: u32,
+    /// The largest guide source in GB (max_source_gb); unpacked it may be twice that.
+    pub max_source_gb: u32,
     pub imdb_ratings_url: String,
     /// Use the services' posters, ratings and descriptions even when the source has its own.
     pub replace_source: bool,
@@ -135,6 +137,7 @@ impl Default for Config {
             tv_logos_raw_url: "https://raw.githubusercontent.com/tv-logo/tv-logos/main".into(),
             imdb_ratings: true,
             imdb_min_votes: 50,
+            max_source_gb: crate::source::MAX_SOURCE_GB_DEFAULT,
             imdb_ratings_url: "https://datasets.imdbws.com/title.ratings.tsv.gz".into(),
             replace_source: true,
             tvmaze: true,
@@ -178,6 +181,10 @@ impl Config {
                 Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"),
                 None => d.imdb_ratings,
             },
+            max_source_gb: get("max_source_gb")
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .filter(|n| (1..=crate::source::MAX_SOURCE_GB_MAX).contains(n))
+                .unwrap_or(d.max_source_gb),
             imdb_min_votes: match get("imdb_min_votes") {
                 Some(v) => v.parse().with_context(|| format!("imdb_min_votes must be a whole number, not {v:?}"))?,
                 None => d.imdb_min_votes,

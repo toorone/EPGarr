@@ -2,7 +2,7 @@
 
 How to install, use and look after EPGarr, page by page and setting by setting.
 
-_This document describes EPGarr **0.15.27**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
+_This document describes EPGarr **0.15.28**. It is updated with every release; what changed in each one is in [CHANGELOG.md](CHANGELOG.md)._
 
 ## Contents
 
@@ -109,7 +109,7 @@ Then open `http://<server>:8080`.
 | `./data:/data` | Everything EPGarr keeps. Back this folder up and you have everything. |
 | `logging:` | Keeps Docker's own copy of the log small. |
 
-Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.27`.
+Image tags: `latest` is the newest release, and every release has its number, e.g. `ghcr.io/toorone/epgarr:0.15.28`.
 
 **Memory and disk.** Builds read and write a guide one programme at a time, so memory depends little on its size. GitHub builds a test guide of 5,000 channels and 450,000 programmes in a container limited to 320 MB on every change. Several large guides at the same time need more; the log says how much the builds used. While a guide is built it needs about as much free space in `./data` as its `.xml` file is large.
 
@@ -446,6 +446,7 @@ See [Backups and restoring](#16-backups-and-restoring).
 - **Address**: **EPGarr's address for media servers**, e.g. `http://192.168.1.20:8080` (http or https, a name or IP address, a port and a path if needed; no `/` at the end). Guide addresses on the pages, logos you set and Schedules Direct artwork are linked with it. Empty (the default): the address the page is open at is used, and for artwork built on the schedule the address an admin last opened EPGarr at (the hint shows it). Set it when you open EPGarr at another address than your media server does (e.g. as `localhost`, or through a proxy). Logos set before the change keep their old address until set again.
 - **Schedule**: **Rebuild guides every (hours)**, 12 by default, 0.5 to 168, for guides without a time of their own.
 - **Allow LAN sources**: off by default. Off, sources are only downloaded from the internet: addresses of your own network or this server are refused, however they are written, also when a name or a redirect leads there. Turn it on if a source is a device at home. Restoring a backup never turns it on.
+- **Largest guide source (GB)**: 4 by default, 1 to 64. A source whose download is larger stops with an error that names this setting; a gzipped one may unpack to twice this. Raise it for very large guides; they need more free space in `/data` while they are built (the download plus the guide file written from it) and more time (a download may take 10 minutes, or 150 seconds per GB above 4 GB).
 - **Folders in the container**.
 
 ## 11. How a guide is built
@@ -456,7 +457,7 @@ The scheduler looks every minute which guides are due: those whose interval has 
 
 For each guide:
 
-1. **Download** the source to `data/cache` (removed afterwards). Up to 4 GB; gzip is recognised by its contents; up to 8 GB unpacked.
+1. **Download** the source to `data/cache` (removed afterwards). Up to 4 GB by default (**Largest guide source** in Settings › Advanced); gzip is recognised by its contents; unpacked up to twice that.
 2. **Read** it once: channels, and which titles need a lookup.
 3. **Channel logos**.
 4. **Lookups**: what is already known is used at once. New titles are looked up for at most 2 minutes on TMDB and 1 minute on TVmaze, soonest on air first; the rest is left to the background lookups.
@@ -713,7 +714,7 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 
 | | |
 |---|---|
-| Source | 4 GB downloaded, 8 GB unpacked |
+| Source | 4 GB downloaded, 8 GB unpacked (setting: 1 to 64 GB, unpacked twice that); download time 10 minutes, or 150 seconds per GB above 4 GB |
 | Guide name / days to keep / rebuild interval | 60 characters / 60 days / 0.5 to 168 hours |
 | Guides built at the same time | up to 4 (one per processor, at least 2) |
 | Lookups during a build | TMDB 2 minutes, TVmaze 1 minute per guide |

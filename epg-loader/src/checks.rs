@@ -90,8 +90,9 @@ pub async fn run(conn: &Connection, data_dir: &Path, _output_dir: Option<&Path>,
         result(false, "no XMLTV source URL saved yet")
     } else {
         let lan = get("allow_lan_sources") == "1";
+        let max_gb = get("max_source_gb").trim().parse::<u32>().ok().filter(|n| (1..=source::MAX_SOURCE_GB_MAX).contains(n)).unwrap_or(source::MAX_SOURCE_GB_DEFAULT);
         let fetched = match source::client(lan, Duration::from_secs(15), Duration::from_secs(180)) {
-            Ok(c) => source::fetch(&c, &src, data_dir, lan).await,
+            Ok(c) => source::fetch(&c, &src, data_dir, lan, max_gb).await,
             Err(e) => Err(e),
         };
         match fetched {

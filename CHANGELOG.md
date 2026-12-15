@@ -4,6 +4,16 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## 0.15.28 — 2026-12-15: guides larger than 4 GB
+
+### Added
+- **Largest guide source** in Settings › Advanced › Sources: how large a
+  guide's source may be, from 1 to 64 GB. The default stays 4 GB (8 GB
+  unpacked); a gzipped source may unpack to twice the setting. A source that
+  is too large now says which setting to raise. Larger limits also give the
+  download more time: 10 minutes as before, or 150 seconds per GB above
+  4 GB. Guide files in `/data/sources` follow the same limit.
+
 ## 0.15.27 — 2026-12-11: tags for every guide, no more "database is locked"
 
 ### Added

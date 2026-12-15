@@ -345,6 +345,7 @@ fn setting_ok(key: &str, value: &str) -> bool {
         "logo_country" => choices::is_logo_country(value),
         "backup_keep" => value.parse::<usize>().is_ok_and(|n| (1..=BACKUP_MAX).contains(&n)),
         "refresh_hours" => value.parse::<f64>().is_ok_and(|h| (0.5..=168.0).contains(&h)),
+        "max_source_gb" => value.parse::<u32>().is_ok_and(|n| (1..=crate::source::MAX_SOURCE_GB_MAX).contains(&n)),
         "logo_source" => ["iptv-org", "off"].contains(&value),
         "tmdb_background" | "imdb_ratings" | "replace_source" | "tvmaze" | "genres" | "sportsdb" | "update_check" | "setup_done" => ["0", "1"].contains(&value),
         k if crate::config::DETAIL_KEYS.iter().any(|(d, _)| *d == k) => ["0", "1"].contains(&value),
@@ -691,6 +692,9 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
 <input type="number" id="refresh_hours" name="refresh_hours" min="0.5" max="168" step="0.5" value="{refresh_hours}" required class="short">
 <p class="hint">Default for every guide; a guide can set its own time on <a href="guides">Settings › Guides</a>.</p>
 <h3 class="adv-h">Sources</h3>
+<label for="max_source_gb">Largest guide source (GB)</label>
+<input type="number" id="max_source_gb" name="max_source_gb" min="1" max="{gb_max}" step="1" value="{max_gb}" required class="short">
+<p class="hint">A guide whose download is larger stops with an error; unpacked (gzip) it may be twice this. Default {gb_default} GB, up to {gb_max}. Larger guides need more free space in /data while they are built (the download, plus the guide file it writes), and more time: a download may take 10 minutes, or {gb_secs_per} seconds per GB above 4 GB.</p>
 <label class="check"><input type="checkbox" name="allow_lan_sources" value="1"{c_lan}> Allow LAN sources</label>
 <p class="hint">Off: guides are only downloaded from the internet, and addresses in your network or on this server are refused, also after a redirect. Turn it on if a source is a device at home. Guide files on the server go in /data/sources.</p>
 <h3 class="adv-h">Folders in the container</h3>
@@ -736,6 +740,10 @@ pub async fn page_get(State(app): State<Shared>, headers: HeaderMap, Query(q): Q
         c_update = checked(on("update_check", "1", "0")),
         logo_country = choices::logo_country_options(&v("logo_country", "us"), None),
         refresh_hours = esc(&v("refresh_hours", "12")),
+        max_gb = esc(&v("max_source_gb", &crate::source::MAX_SOURCE_GB_DEFAULT.to_string())),
+        gb_max = crate::source::MAX_SOURCE_GB_MAX,
+        gb_default = crate::source::MAX_SOURCE_GB_DEFAULT,
+        gb_secs_per = 150,
         keep = esc(&v("backup_keep", &BACKUP_DEFAULT.to_string())),
         others = OTHERS_KEEP,
         bmax = BACKUP_MAX,
@@ -816,6 +824,11 @@ fn save_settings(app: &Shared, ctx: &Ctx, f: &Posted) -> Response {
         errors.push("Refresh interval must be between 0.5 and 168 hours.");
     }
     kv.push(("refresh_hours", hours.map_or("12".into(), |h| h.to_string())));
+    let max_gb = f.get("max_source_gb").trim().parse::<u32>().ok();
+    if !max_gb.is_some_and(|n| (1..=crate::source::MAX_SOURCE_GB_MAX).contains(&n)) {
+        errors.push("Largest guide source must be a whole number of GB from 1 to 64.");
+    }
+    kv.push(("max_source_gb", max_gb.unwrap_or(crate::source::MAX_SOURCE_GB_DEFAULT).to_string()));
     let keep = f.get("backup_keep").trim().parse::<usize>().ok();
     if !keep.is_some_and(|n| (1..=BACKUP_MAX).contains(&n)) {
         errors.push("Daily backups to keep must be between 1 and 30.");
@@ -1128,6 +1141,7 @@ mod tests {
         list.sort_by(|a, b| b.time.cmp(&a.time));
         let gone: Vec<String> = too_many(list, 5).into_iter().map(|b| b.name).collect();
         assert_eq!(gone, ["daily3", "daily2", "daily1"]);
+        assert!(setting_ok("max_source_gb", "4") && setting_ok("max_source_gb", "64") && !setting_ok("max_source_gb", "0") && !setting_ok("max_source_gb", "65"));
         assert!(setting_ok("backup_keep", "30") && !setting_ok("backup_keep", "31") && !setting_ok("backup_keep", "0") && !setting_ok("backup_keep", "x"));
         assert_eq!(day_of(1_000_000), day_of(1_000_001));
         assert_ne!(day_of(1_000_000), day_of(1_000_000 + 86_400));

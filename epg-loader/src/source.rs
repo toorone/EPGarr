@@ -11,8 +11,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// A source may be huge, but not endless.
-const MAX_DOWNLOAD: u64 = 4 << 30;
-const MAX_UNPACKED: u64 = 8 << 30;
+/// The largest source, in GB, by default and at most (the setting max_source_gb). Unpacked, a
+/// gzipped source may be twice that.
+pub const MAX_SOURCE_GB_DEFAULT: u32 = 4;
+pub const MAX_SOURCE_GB_MAX: u32 = 64;
+
+/// Bytes a source may have downloaded and unpacked.
+fn limits(max_gb: u32) -> (u64, u64) {
+    let gb = u64::from(max_gb.clamp(1, MAX_SOURCE_GB_MAX));
+    (gb << 30, (gb * 2) << 30)
+}
+
+/// Seconds a download may take: 10 minutes for 4 GB, longer for larger limits.
+pub fn download_secs(max_gb: u32) -> u64 {
+    600.max(u64::from(max_gb) * 150)
+}
 
 /// What a refused private address says.
 pub const LAN: &str =
@@ -187,6 +200,8 @@ pub struct Feed {
     pub size: u64,
     /// Bytes read by the last complete reading (after gunzip).
     unpacked: Arc<AtomicU64>,
+    /// Reading stops past this many bytes after gunzip.
+    max_unpacked: u64,
 }
 
 impl Drop for Feed {
@@ -195,10 +210,11 @@ impl Drop for Feed {
     }
 }
 
-/// Counts what is read and stops at MAX_UNPACKED (a small file can unpack to far more).
+/// Counts what is read and stops at `max` (a small file can unpack to far more).
 struct Limited<R> {
     inner: R,
     read: u64,
+    max: u64,
     total: Arc<AtomicU64>,
 }
 
@@ -206,8 +222,11 @@ impl<R: Read> Read for Limited<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.inner.read(buf)?;
         self.read += n as u64;
-        if self.read > MAX_UNPACKED {
-            return Err(std::io::Error::other(format!("the source unpacks to more than {} GB", MAX_UNPACKED >> 30)));
+        if self.read > self.max {
+            return Err(std::io::Error::other(format!(
+                "the source unpacks to more than {} GB (raise \"Largest guide source\" in Settings › Advanced)",
+                self.max >> 30
+            )));
         }
         if n == 0 {
             self.total.store(self.read, Ordering::Relaxed);
@@ -224,7 +243,7 @@ impl Feed {
         let f = File::open(&self.path).context("reading the downloaded source")?;
         let f = BufReader::with_capacity(READ_BUF, f);
         let raw: Box<dyn Read + Send> = if self.gzip { Box::new(MultiGzDecoder::new(f)) } else { Box::new(f) };
-        let mut r = BufReader::with_capacity(READ_BUF, Limited { inner: raw, read: 0, total: self.unpacked.clone() });
+        let mut r = BufReader::with_capacity(READ_BUF, Limited { inner: raw, read: 0, max: self.max_unpacked, total: self.unpacked.clone() });
         let head = r.fill_buf().context("decompressing gzipped source")?;
         if head.starts_with(&[0xEF, 0xBB, 0xBF]) {
             r.consume(3);
@@ -237,8 +256,8 @@ impl Feed {
         self.unpacked.load(Ordering::Relaxed)
     }
 
-    fn new(path: PathBuf) -> Feed {
-        Feed { path, gzip: false, size: 0, unpacked: Arc::default() }
+    fn new(path: PathBuf, max_gb: u32) -> Feed {
+        Feed { path, gzip: false, size: 0, unpacked: Arc::default(), max_unpacked: limits(max_gb).1 }
     }
 
     /// The file is complete: look at its first bytes.
@@ -276,11 +295,13 @@ pub fn remove_old_tmp(dir: &Path, age: Duration) {
 
 /// Download an http(s) URL or copy a local file. Error messages never include
 /// the URL, because IPTV source URLs often carry a username and password.
-pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_lan: bool) -> Result<Feed> {
+pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_lan: bool, max_gb: u32) -> Result<Feed> {
+    let (max_download, _) = limits(max_gb);
+    let too_large = || anyhow!("the source is larger than {} GB (raise \"Largest guide source\" in Settings › Advanced)", max_download >> 30);
     let lower = src.to_ascii_lowercase();
     // Schedules Direct lineups and Gracenote-ID files: written as XMLTV now, kept only for this build.
     if is_sd_source(src) {
-        let feed = Feed::new(tmp_file(data_dir)?);
+        let feed = Feed::new(tmp_file(data_dir)?, max_gb);
         crate::lineup::build_sd_guide(src, data_dir, &feed.path).await?;
         return feed.ready();
     }
@@ -293,13 +314,13 @@ pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_l
         if !status.is_success() {
             bail!("downloading source_url: HTTP {status}");
         }
-        let feed = Feed::new(tmp_file(data_dir)?);
+        let feed = Feed::new(tmp_file(data_dir)?, max_gb);
         let mut out = std::io::BufWriter::with_capacity(READ_BUF, File::create(&feed.path).context("saving the source in the data folder")?);
         let mut size = 0u64;
         while let Some(chunk) = resp.chunk().await.map_err(why)? {
             size += chunk.len() as u64;
-            if size > MAX_DOWNLOAD {
-                bail!("the source is larger than {} GB", MAX_DOWNLOAD >> 30);
+            if size > max_download {
+                return Err(too_large());
             }
             out.write_all(&chunk).context("saving the source in the data folder")?;
         }
@@ -315,8 +336,11 @@ pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_l
         if !real.starts_with(&dir) || !real.is_file() {
             bail!("A file on the server must be in /data/sources.");
         }
+        if real.metadata().map(|m| m.len()).unwrap_or(0) > max_download {
+            return Err(too_large());
+        }
         // A copy, so that it cannot change while it is read several times.
-        let feed = Feed::new(tmp_file(data_dir)?);
+        let feed = Feed::new(tmp_file(data_dir)?, max_gb);
         tokio::fs::copy(&real, &feed.path).await.with_context(|| format!("reading source file {}", real.display()))?;
         feed.ready()
     }
@@ -348,7 +372,7 @@ mod tests {
             (format!("{}/../users.xml", sources.display()), false),
             ("/etc/passwd".into(), false),
         ] {
-            assert_eq!(fetch(&c, &p, &dir, true).await.is_ok(), ok, "{p}");
+            assert_eq!(fetch(&c, &p, &dir, true, 4).await.is_ok(), ok, "{p}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -392,13 +416,13 @@ mod tests {
         let d = std::env::temp_dir();
         let (open, shut) = (client(true, t, t).unwrap(), client(false, t, t).unwrap());
         let d = d.join(format!("epgarr-lan-{}", std::process::id()));
-        let feed = fetch(&open, &url, &d, true).await.unwrap();
+        let feed = fetch(&open, &url, &d, true, 4).await.unwrap();
         assert_eq!((text(&feed), feed.size, feed.unpacked()), ("<tv/>".to_string(), 5, 5));
         let path = feed.path.clone();
         assert!(path.exists());
         drop(feed);
         assert!(!path.exists(), "the temporary file is removed");
-        assert_eq!(fetch(&shut, &url, &d, false).await.err().unwrap().to_string(), LAN);
+        assert_eq!(fetch(&shut, &url, &d, false, 4).await.err().unwrap().to_string(), LAN);
         // A name that leads to this machine.
         let err = shut.get(format!("http://localhost:{end}/")).send().await.unwrap_err();
         assert_eq!(why(err).to_string(), LAN);
@@ -434,7 +458,7 @@ mod tests {
     fn feed(name: &str, bytes: &[u8]) -> Feed {
         let p = std::env::temp_dir().join(format!("epgarr-feed-{name}-{}", std::process::id()));
         std::fs::write(&p, bytes).unwrap();
-        Feed::new(p).ready().unwrap()
+        Feed::new(p, 4).ready().unwrap()
     }
 
     #[test]
@@ -461,5 +485,19 @@ mod tests {
         let cut = feed("cut", &gz[..gz.len() / 3]);
         let mut t = Vec::new();
         assert!(cut.open().and_then(|mut r| Ok(r.read_to_end(&mut t)?)).is_err());
+    }
+
+    #[test]
+    fn the_size_limit_follows_the_setting() {
+        assert_eq!(limits(4), (4 << 30, 8 << 30), "the default: 4 GB, 8 unpacked");
+        assert_eq!(limits(10), (10 << 30, 20 << 30));
+        assert_eq!(limits(0), (1 << 30, 2 << 30), "at least 1");
+        assert_eq!(limits(1000).0, 64 << 30, "at most 64");
+        assert_eq!((download_secs(4), download_secs(16)), (600, 2400));
+        // Reading stops past the unpacked limit, with a hint where to change it.
+        let mut r = Limited { inner: &[0u8; 100][..], read: 0, max: 50, total: Arc::default() };
+        let mut buf = Vec::new();
+        let e = r.read_to_end(&mut buf).unwrap_err().to_string();
+        assert!(e.contains("Largest guide source"), "{e}");
     }
 }

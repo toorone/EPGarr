@@ -1577,12 +1577,12 @@ async fn run(conn: &Connection, cfg: &Config, target: &Target, opts: Opts, start
         .build()
         .context("building HTTP client")?;
 
-    let source_client = source::client(cfg.allow_lan_sources, Duration::from_secs(30), Duration::from_secs(600))?;
+    let source_client = source::client(cfg.allow_lan_sources, Duration::from_secs(30), Duration::from_secs(source::download_secs(cfg.max_source_gb)))?;
 
     // 1. Source
     println!("Fetching the guide source...");
     let feed = tokio::select! {
-        r = source::fetch(&source_client, &cfg.source_url, &cfg.base_dir, cfg.allow_lan_sources) => r?,
+        r = source::fetch(&source_client, &cfg.source_url, &cfg.base_dir, cfg.allow_lan_sources, cfg.max_source_gb) => r?,
         _ = cancel_requested() => return Err(Cancelled.into()),
     };
     check_cancel()?;
