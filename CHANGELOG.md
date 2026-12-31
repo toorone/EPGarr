@@ -4,6 +4,20 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
+## Unreleased
+
+### Fixed
+- **A guide whose source is not found no longer looks stuck.** Settings ›
+  Guides did not follow builds as they ran: after Build now, the button
+  stayed greyed out and the card kept its old status until you reloaded the
+  page. It now updates by itself when a build starts and ends, like the
+  Dashboard and Activity pages.
+- A new guide whose first build failed (a source that answers "404 Not
+  Found", an unknown address) showed "Not built yet" with no reason. It now
+  shows **Last build failed** with the error on its card, on the Dashboard
+  and on the Activity page. A first build that you cancelled still shows
+  "Not built yet".
+
 ## 0.15.28 — 2026-12-15: guides larger than 4 GB
 
 ### Added

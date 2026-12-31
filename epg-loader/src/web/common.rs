@@ -161,12 +161,20 @@ pub fn building_now(app: &App) -> Vec<i64> {
 }
 
 /// A guide's status as (pill class, words): the same on every page.
+/// Never built, but a build was tried and failed (a source that is not found, say):
+/// that is shown as a failure with its error, not as "Not built yet".
+fn first_build_failed(st: &serde_json::Value) -> bool {
+    st_i64(st, "last_attempt_unix") > 0
+        && !st.get("ok").and_then(|x| x.as_bool()).unwrap_or(false)
+        && st.get("last_error").and_then(|e| e.as_str()).is_some_and(|e| !e.starts_with("cancelled"))
+}
+
 pub fn guide_state(g: &crate::db::Guide, st: &serde_json::Value, building: &[i64]) -> (&'static str, &'static str) {
     if building.contains(&g.id) {
         ("building", "In progress")
     } else if !g.enabled {
         ("off", "Off")
-    } else if st_i64(st, "built_at_unix") == 0 {
+    } else if st_i64(st, "built_at_unix") == 0 && !first_build_failed(st) {
         ("none", "Not built yet")
     } else if !st.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) {
         ("failed", "Last build failed")
@@ -178,6 +186,23 @@ pub fn guide_state(g: &crate::db::Guide, st: &serde_json::Value, building: &[i64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_build_that_failed_shows_as_failed() {
+        let g = crate::db::Guide {
+            id: 1, name: "g".into(), slug: "g".into(), source_url: "https://x/g.xml".into(),
+            days: None, refresh_hours: None, logo_country: None, enabled: true, output_slug: None,
+        };
+        assert_eq!(guide_state(&g, &serde_json::json!({}), &[]).0, "none");
+        let not_found = serde_json::json!({"built_at_unix": 0, "ok": false, "last_attempt_unix": 5,
+            "last_error": "downloading source_url: HTTP 404 Not Found"});
+        assert_eq!(guide_state(&g, &not_found, &[]), ("failed", "Last build failed"));
+        // Cancelled before it was ever built: still simply not built.
+        let cancelled = serde_json::json!({"built_at_unix": 0, "ok": false, "last_attempt_unix": 5,
+            "last_error": "cancelled; the previous guide was kept"});
+        assert_eq!(guide_state(&g, &cancelled, &[]).0, "none");
+        assert_eq!(guide_state(&g, &not_found, &[1]).0, "building");
+    }
 
     #[test]
     fn formats() {

@@ -4,6 +4,8 @@
 (function () {
   var main = document.querySelector('main');
   var page = ((main && main.className.match(/page-([a-z]+)/)) || [])[1] || '';
+  // Settings › Guides is drawn as a Settings page, but it shows builds: it follows the guide data.
+  if (page === 'settings' && document.querySelector('.guide-list')) page = 'guides';
   // Which announcements concern this page, and whether its times ("3 min ago") need refreshing.
   var TOPICS = { dashboard: ['data'], guides: ['data'], activity: ['data'], settings: ['settings'], guide: ['guide'] }[page] || [];
   var TIMES = page === 'dashboard' || page === 'guides';

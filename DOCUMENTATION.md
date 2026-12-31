@@ -174,7 +174,7 @@ A guide's status is the same everywhere:
 | In progress | It is being built now. |
 | Up to date | The last build succeeded. |
 | Not built yet | It has never been built. |
-| Last build failed | The previous guide file stays in use. The reason is on its card and in Last builds. |
+| Last build failed | The previous guide file stays in use. The reason is on its card and in Last builds. A new guide whose first build failed (its source was not found, say) shows this too, with the reason. |
 | Off | Not built on the schedule. Its file stays as it is. |
 
 Results in Last builds: **OK**, **Failed**, **Cancelled** (you stopped it), **Interrupted** (cut short by a restart or update; it is built again by itself), **In progress**.
