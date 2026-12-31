@@ -37,7 +37,7 @@ hmac = "0.12"
 # The operating system's random numbers, on every OS (secrets, codes, challenges).
 getrandom = "0.2"
 sha1 = "0.10"
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 # 0.10: constant-time (RUSTSEC-2023-0071). Only used to check RS256 signatures.
 rsa = { version = "0.10", default-features = false, features = ["std", "pkcs1v15"] }
