@@ -4,7 +4,7 @@ Every change to EPGarr is written down here, newest first. Each release lists
 what was added, changed, fixed and removed, and anything you must do when you
 update.
 
-## Unreleased
+## 0.15.29 — 2026-12-31: a missing guide fails fast
 
 ### Changed
 - **A provider that sends no guide fails fast.** If nothing arrives for 60
