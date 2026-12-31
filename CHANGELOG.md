@@ -6,6 +6,21 @@ update.
 
 ## Unreleased
 
+### Changed
+- **A provider that sends no guide fails fast.** If nothing arrives for 60
+  seconds (no answer, or a download that stops), the build gives up instead
+  of waiting up to 10 minutes. The start of what was downloaded must look
+  like XMLTV, plain or gzipped; an error page, JSON, a broken gzip file or
+  an empty answer now stops the build at once. The guide's card says
+  **"The provider sent no guide"** and what was sent instead, e.g. "(HTTP
+  404 Not Found)", "nothing arrived for 60 seconds" or "it sent a web page
+  instead (often a wrong address, user name or password)". **Test source**
+  says the same. A file in `/data/sources` that is not XMLTV says "The file
+  is not a guide".
+- A guide that waits on its provider holds up only itself: the other guides
+  in the same build go on and finish meanwhile, and the build ends at the
+  latest 60 seconds after the provider stops sending.
+
 ### Fixed
 - **A guide whose source is not found no longer looks stuck.** Settings ›
   Guides did not follow builds as they ran: after Build now, the button

@@ -457,7 +457,7 @@ The scheduler looks every minute which guides are due: those whose interval has 
 
 For each guide:
 
-1. **Download** the source to `data/cache` (removed afterwards). Up to 4 GB by default (**Largest guide source** in Settings › Advanced); gzip is recognised by its contents; unpacked up to twice that.
+1. **Download** the source to `data/cache` (removed afterwards). Up to 4 GB by default (**Largest guide source** in Settings › Advanced); gzip is recognised by its contents; unpacked up to twice that. If nothing arrives for 60 seconds (no answer, or the download stops), the build gives up with "The provider sent no guide". The start of the download must look like XMLTV, plain or gzipped; an error page, JSON or an empty answer stops it at once, with what was sent instead. A guide that waits on its provider holds up only itself: the other guides are built meanwhile.
 2. **Read** it once: channels, and which titles need a lookup.
 3. **Channel logos**.
 4. **Lookups**: what is already known is used at once. New titles are looked up for at most 2 minutes on TMDB and 1 minute on TVmaze, soonest on air first; the rest is left to the background lookups.
@@ -714,7 +714,7 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 
 | | |
 |---|---|
-| Source | 4 GB downloaded, 8 GB unpacked (setting: 1 to 64 GB, unpacked twice that); download time 10 minutes, or 150 seconds per GB above 4 GB |
+| Source | 4 GB downloaded, 8 GB unpacked (setting: 1 to 64 GB, unpacked twice that); download time 10 minutes, or 150 seconds per GB above 4 GB; it stops after 60 seconds without data |
 | Guide name / days to keep / rebuild interval | 60 characters / 60 days / 0.5 to 168 hours |
 | Guides built at the same time | up to 4 (one per processor, at least 2) |
 | Lookups during a build | TMDB 2 minutes, TVmaze 1 minute per guide |
@@ -742,7 +742,8 @@ What EPGarr itself contacts: your sources; TMDB, TVmaze, TheSportsDB; IMDb's rat
 |---|---|
 | A build failed | The reason is on the guide's card, in Last builds (click the line) and in the log. The previous guide stays in use. |
 | "That address is on a private network" | Turn on **Allow LAN sources** in Settings › Advanced. |
-| "is it really XMLTV?" | The address gives something else, often a web page or an error. Open it in a browser. |
+| "The provider sent no guide" | The provider did not send XMLTV. The rest of the message says what happened: an HTTP error such as 404 (the address is wrong or the guide is gone), nothing arriving for 60 seconds (the provider is down or overloaded; the next build tries again), a web page (often a wrong address, user name or password), JSON, or an empty answer. Open the address in a browser, or use **Test source** on the guide's card. |
+| "is it really XMLTV?" | The address gives an XMLTV file with no channels or programmes in it. Open it in a browser. |
 | No posters | Check the TMDB key in Settings › Advanced › System checks, and Activity › Found by service. Lookups may still be running. |
 | A wrong poster or a missing one | TV Guide › the programme › **Identify**. |
 | A wrong logo | TV Guide › click the channel's logo. |

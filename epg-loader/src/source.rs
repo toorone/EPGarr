@@ -293,9 +293,66 @@ pub fn remove_old_tmp(dir: &Path, age: Duration) {
     }
 }
 
+/// No data for this long (no answer, or the download stops): the provider is not
+/// sending the guide, and the build gives up instead of waiting.
+pub const STALL_SECS: u64 = 60;
+/// How every error starts when a provider's answer is not a guide (shown on its card).
+pub const NO_GUIDE: &str = "The provider sent no guide";
+/// How much of the start is looked at to tell a guide from an error page.
+const HEAD: usize = 64 << 10;
+
+/// What a source that is not XMLTV sent instead, from its first bytes (gunzipped);
+/// None when it looks like a guide.
+fn not_a_guide(head: &[u8]) -> Option<&'static str> {
+    let h = head.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(head);
+    let h = &h[h.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(h.len())..];
+    if h.is_empty() {
+        return Some("the answer was empty");
+    }
+    let low = String::from_utf8_lossy(&h[..h.len().min(HEAD)]).to_ascii_lowercase();
+    let tv = low.match_indices("<tv").any(|(i, _)| low[i + 3..].starts_with(|c: char| c == '>' || c == '/' || c.is_ascii_whitespace()));
+    if h[0] == b'<' && tv {
+        None
+    } else if h[0] == b'<' && (low.contains("<html") || low.contains("<!doctype html")) {
+        Some("it sent a web page instead (often a wrong address, user name or password)")
+    } else if h[0] == b'{' || h[0] == b'[' {
+        Some("it sent JSON instead of XMLTV")
+    } else if h[0] == b'<' {
+        Some("it sent XML that is not XMLTV")
+    } else {
+        Some("it sent text that is not XMLTV")
+    }
+}
+
+impl Feed {
+    /// Does it look like XMLTV (plain or gzipped)? `what` starts the error.
+    fn check(&self, what: &str) -> Result<()> {
+        let f = BufReader::new(File::open(&self.path).context("reading the downloaded source")?);
+        let mut r: Box<dyn Read> = if self.gzip { Box::new(MultiGzDecoder::new(f)) } else { Box::new(f) };
+        let mut head = vec![0u8; HEAD];
+        let mut n = 0;
+        while n < HEAD {
+            match r.read(&mut head[n..]) {
+                Ok(0) => break,
+                Ok(k) => n += k,
+                Err(_) if self.gzip => bail!("{what}: it sent a broken gzip file"),
+                Err(e) => return Err(e).context("reading the downloaded source"),
+            }
+        }
+        match not_a_guide(&head[..n]) {
+            None => Ok(()),
+            Some(why) => bail!("{what}: {why}"),
+        }
+    }
+}
+
 /// Download an http(s) URL or copy a local file. Error messages never include
 /// the URL, because IPTV source URLs often carry a username and password.
 pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_lan: bool, max_gb: u32) -> Result<Feed> {
+    fetch_with(client, src, data_dir, allow_lan, max_gb, Duration::from_secs(STALL_SECS)).await
+}
+
+async fn fetch_with(client: &reqwest::Client, src: &str, data_dir: &Path, allow_lan: bool, max_gb: u32, stall: Duration) -> Result<Feed> {
     let (max_download, _) = limits(max_gb);
     let too_large = || anyhow!("the source is larger than {} GB (raise \"Largest guide source\" in Settings › Advanced)", max_download >> 30);
     let lower = src.to_ascii_lowercase();
@@ -309,15 +366,16 @@ pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_l
         if !allow_lan && reqwest::Url::parse(src).is_ok_and(|u| names_private(&u)) {
             bail!(LAN);
         }
-        let mut resp = client.get(src).send().await.map_err(why)?;
+        let stalled = || anyhow!("{NO_GUIDE}: nothing arrived for {} seconds", stall.as_secs());
+        let mut resp = tokio::time::timeout(stall, client.get(src).send()).await.map_err(|_| stalled())?.map_err(why)?;
         let status = resp.status();
         if !status.is_success() {
-            bail!("downloading source_url: HTTP {status}");
+            bail!("{NO_GUIDE} (HTTP {status})");
         }
         let feed = Feed::new(tmp_file(data_dir)?, max_gb);
         let mut out = std::io::BufWriter::with_capacity(READ_BUF, File::create(&feed.path).context("saving the source in the data folder")?);
         let mut size = 0u64;
-        while let Some(chunk) = resp.chunk().await.map_err(why)? {
+        while let Some(chunk) = tokio::time::timeout(stall, resp.chunk()).await.map_err(|_| stalled())?.map_err(why)? {
             size += chunk.len() as u64;
             if size > max_download {
                 return Err(too_large());
@@ -325,7 +383,9 @@ pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_l
             out.write_all(&chunk).context("saving the source in the data folder")?;
         }
         out.into_inner().map_err(|e| anyhow!("saving the source in the data folder: {}", e.error()))?;
-        feed.ready()
+        let feed = feed.ready()?;
+        feed.check(NO_GUIDE)?;
+        Ok(feed)
     } else {
         if let Some(e) = check_path(src, data_dir) {
             bail!("{e}");
@@ -342,7 +402,9 @@ pub async fn fetch(client: &reqwest::Client, src: &str, data_dir: &Path, allow_l
         // A copy, so that it cannot change while it is read several times.
         let feed = Feed::new(tmp_file(data_dir)?, max_gb);
         tokio::fs::copy(&real, &feed.path).await.with_context(|| format!("reading source file {}", real.display()))?;
-        feed.ready()
+        let feed = feed.ready()?;
+        feed.check("The file is not a guide")?;
+        Ok(feed)
     }
 }
 
@@ -437,6 +499,76 @@ mod tests {
         let err = via.get(format!("http://public.example:{hop}/")).send().await.unwrap_err();
         assert_eq!(why(err).to_string(), LAN);
         assert!(resolves_private("http://localhost/x").await && resolves_private("http://192.168.1.9/x").await);
+    }
+
+    /// A web server that answers with `reply` and then keeps the connection open, sending nothing more.
+    async fn serve_and_hang(reply: &'static [u8]) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                tokio::spawn(async move {
+                    let mut b = [0; 2048];
+                    let _ = s.read(&mut b).await;
+                    let _ = s.write_all(reply).await;
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn a_provider_that_sends_no_guide_fails_fast() {
+        let t = Duration::from_secs(20);
+        let c = client(true, t, t).unwrap();
+        let d = std::env::temp_dir().join(format!("epgarr-noguide-{}", std::process::id()));
+        let stall = Duration::from_secs(1);
+        let get = |port: u16| {
+            let (c, d) = (c.clone(), d.clone());
+            async move { fetch_with(&c, &format!("http://127.0.0.1:{port}/g.xml"), &d, true, 4, stall).await.map(|_| ()).unwrap_err().to_string() }
+        };
+        // No answer at all, and an answer that stops half-way: given up after the stall time, not the 20 s limit.
+        let begun = std::time::Instant::now();
+        assert_eq!(get(serve_and_hang(b"").await).await, "The provider sent no guide: nothing arrived for 1 seconds");
+        let half = serve_and_hang(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<tv>").await;
+        assert_eq!(get(half).await, "The provider sent no guide: nothing arrived for 1 seconds");
+        assert!(begun.elapsed() < Duration::from_secs(10));
+        // Not found, an error page, an empty answer.
+        let nf = serve("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()).await;
+        assert_eq!(get(nf).await, "The provider sent no guide (HTTP 404 Not Found)");
+        let page = serve("HTTP/1.1 200 OK\r\nContent-Length: 27\r\nConnection: close\r\n\r\n<html><b>Login</b></html>\r\n".into()).await;
+        assert!(get(page).await.starts_with("The provider sent no guide: it sent a web page instead"));
+        let empty = serve("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()).await;
+        assert_eq!(get(empty).await, "The provider sent no guide: the answer was empty");
+        let json = serve("HTTP/1.1 200 OK\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"user_info\":{}}\n".into()).await;
+        assert_eq!(get(json).await, "The provider sent no guide: it sent JSON instead of XMLTV");
+    }
+
+    #[test]
+    fn tells_a_guide_from_what_else_is_sent() {
+        assert_eq!(not_a_guide(SAMPLE), None);
+        for ok in [&b"<tv/>"[..], b"\xEF\xBB\xBF\n <?xml version=\"1.0\"?>\n<!DOCTYPE tv SYSTEM \"xmltv.dtd\">\n<tv generator-info-name=\"x\">", b"<!-- made by x -->\r\n<tv>"] {
+            assert_eq!(not_a_guide(ok), None, "{}", String::from_utf8_lossy(ok));
+        }
+        assert_eq!(not_a_guide(b"  \n"), Some("the answer was empty"));
+        assert_eq!(not_a_guide(b"<tvshow>x</tvshow>"), Some("it sent XML that is not XMLTV"));
+        assert_eq!(not_a_guide(b"<?xml version=\"1.0\"?><error>bad login</error>"), Some("it sent XML that is not XMLTV"));
+        assert!(not_a_guide(b"<!DOCTYPE html><html>").unwrap().contains("web page"));
+        assert_eq!(not_a_guide(b"Access denied"), Some("it sent text that is not XMLTV"));
+        // Gzipped: the unpacked start counts.
+        let gz = |b: &[u8]| {
+            let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(b).unwrap();
+            enc.finish().unwrap()
+        };
+        assert!(feed("gzok", &gz(SAMPLE)).check(NO_GUIDE).is_ok());
+        assert_eq!(feed("gzhtml", &gz(b"<html></html>")).check(NO_GUIDE).unwrap_err().to_string(), format!("{NO_GUIDE}: it sent a web page instead (often a wrong address, user name or password)"));
+        let mut broken = gz(SAMPLE);
+        broken.truncate(12);
+        broken.extend_from_slice(b"\xff\xff\xff\xff\xff\xff\xff\xff");
+        assert_eq!(feed("gzbad", &broken).check(NO_GUIDE).unwrap_err().to_string(), format!("{NO_GUIDE}: it sent a broken gzip file"));
     }
 
     #[test]

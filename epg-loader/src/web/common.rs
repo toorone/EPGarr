@@ -195,7 +195,7 @@ mod tests {
         };
         assert_eq!(guide_state(&g, &serde_json::json!({}), &[]).0, "none");
         let not_found = serde_json::json!({"built_at_unix": 0, "ok": false, "last_attempt_unix": 5,
-            "last_error": "downloading source_url: HTTP 404 Not Found"});
+            "last_error": "The provider sent no guide (HTTP 404 Not Found)"});
         assert_eq!(guide_state(&g, &not_found, &[]), ("failed", "Last build failed"));
         // Cancelled before it was ever built: still simply not built.
         let cancelled = serde_json::json!({"built_at_unix": 0, "ok": false, "last_attempt_unix": 5,
